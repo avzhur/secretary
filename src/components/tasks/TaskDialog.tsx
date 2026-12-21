@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { CalendarPlus, Plus, Repeat, Trash2 } from 'lucide-react';
@@ -412,7 +412,7 @@ function EditTask({ open, onOpenChange, task }: { open: boolean; onOpenChange: (
   const [titleDraft, setTitleDraft] = useState(task.title);
   const [descriptionDraft, setDescriptionDraft] = useState(task.description);
   // Последние отправленные на сервер заголовок и описание — чтобы не слать один и тот же патч дважды
-  const savedText = useRef({ title: task.title, description: task.description });
+  const [savedText, setSavedText] = useState(() => ({ title: task.title, description: task.description }));
 
   // Задача изменилась на сервере — черновик следует за ней (недозаполненный тайм-блок не теряется)
   if (draftSource !== source) {
@@ -425,7 +425,7 @@ function EditTask({ open, onOpenChange, task }: { open: boolean; onOpenChange: (
     setTitleSource(textSource);
     setTitleDraft(current.title);
     setDescriptionDraft(current.description);
-    savedText.current = { title: current.title, description: current.description };
+    setSavedText({ title: current.title, description: current.description });
   }
 
   const save = (patch: TaskUpdateInput) => {
@@ -450,14 +450,14 @@ function EditTask({ open, onOpenChange, task }: { open: boolean; onOpenChange: (
       setTitleDraft(current.title);
       return;
     }
-    if (title === savedText.current.title) return;
-    savedText.current.title = title;
+    if (title === savedText.title) return;
+    setSavedText((prev) => ({ ...prev, title }));
     save({ title });
   };
 
   const commitDescription = () => {
-    if (descriptionDraft === savedText.current.description) return;
-    savedText.current.description = descriptionDraft;
+    if (descriptionDraft === savedText.description) return;
+    setSavedText((prev) => ({ ...prev, description: descriptionDraft }));
     save({ description: descriptionDraft });
   };
 
@@ -465,10 +465,10 @@ function EditTask({ open, onOpenChange, task }: { open: boolean; onOpenChange: (
   const saveAndClose = () => {
     const title = titleDraft.trim();
     const patch: TaskUpdateInput = {};
-    if (title !== '' && title !== savedText.current.title) patch.title = title;
-    if (descriptionDraft !== savedText.current.description) patch.description = descriptionDraft;
+    if (title !== '' && title !== savedText.title) patch.title = title;
+    if (descriptionDraft !== savedText.description) patch.description = descriptionDraft;
     if (Object.keys(patch).length > 0) {
-      Object.assign(savedText.current, patch);
+      setSavedText((prev) => ({ ...prev, ...patch }));
       save(patch);
     }
     onOpenChange(false);

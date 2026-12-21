@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+dist-server/
+.vite/
+*.tsbuildinfo
+
+# Local data: SQLite database, backups, logs, runtime port
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# Logs
+*.log
+logs/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Tests and tooling caches
+coverage/
+.zcode/
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini

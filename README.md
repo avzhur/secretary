@@ -79,3 +79,7 @@ npm test           # Vitest
 ## Источник погоды
 
 Прогноз — [Open-Meteo](https://open-meteo.com/) (лицензия CC BY 4.0, бесплатно для некоммерческого использования).
+
+## Лицензия
+
+[MIT](LICENSE) © 2026 avzhur.

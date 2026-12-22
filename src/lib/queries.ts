@@ -61,7 +61,7 @@ export const keys = {
 const AFFECTED: Record<string, ReadonlyArray<readonly unknown[]>> = {
   task: [['tasks'], ['today'], ['search'], ['review'], ['planner'], ['projects'], ['meetings']],
   event: [['events'], ['meetings'], ['today'], ['search'], ['review'], ['projects'], ['planner']],
-  note: [['notes'], ['today'], ['search'], ['projects'], ['links'], ['tasks'], ['events']],
+  note: [['notes'], ['today'], ['search'], ['projects'], ['links'], ['tasks'], ['events'], ['review']],
   project: [['projects'], ['tasks'], ['events'], ['notes'], ['search'], ['today']],
   habit: [['habits'], ['today'], ['review']],
   pomodoro: [['pomodoro'], ['today'], ['review']],
@@ -226,6 +226,8 @@ export const useUpdateNote = (silent = false) =>
   );
 
 export const useDeleteNote = (silent = false) => useChange('note', notesApi.remove, silent);
+
+export const useNoteToTasks = (silent = true) => useChange('note', notesApi.toTasks, silent);
 
 // --- Теги, связи, привычки ---------------------------------------------------
 

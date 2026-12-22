@@ -4,9 +4,11 @@ import {
   describeRRule,
   expandRecurrence,
   parseRRule,
+  stripUntil,
   toLocalDate,
   toLocalTime,
   toRRule,
+  withUntil,
 } from '../../shared/recurrence';
 
 const dates = (rule: Parameters<typeof expandRecurrence>[0], from: string, to: string, time: string | null = null) =>
@@ -39,6 +41,16 @@ describe('parseRRule / toRRule', () => {
     expect(toRRule({ freq: 'DAILY', interval: 0, byDay: null, count: null, until: null })).toBe(
       'FREQ=DAILY;INTERVAL=1',
     );
+  });
+
+  it('ставит и снимает границу UNTIL, сохраняя остальное правило', () => {
+    expect(withUntil('FREQ=DAILY;INTERVAL=1', '2026-12-28')).toBe('FREQ=DAILY;INTERVAL=1;UNTIL=20261228');
+    expect(withUntil('FREQ=DAILY;INTERVAL=1;UNTIL=20261228', null)).toBe('FREQ=DAILY;INTERVAL=1');
+    expect(stripUntil('FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,TU,WE,TH,FR;UNTIL=20261231')).toBe(
+      'FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,TU,WE,TH,FR',
+    );
+    // Распознанные пресеты после снятия UNTIL снова совпадают с опциями интерфейса
+    expect(stripUntil('FREQ=DAILY;INTERVAL=1;UNTIL=20261228')).toBe(RECURRENCE_PRESETS[0].value);
   });
 });
 

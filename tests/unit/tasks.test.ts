@@ -146,14 +146,30 @@ describe('подзадачи', () => {
 describe('повторяющиеся задачи', () => {
   it('показывается на ближайшем непройденном повторе и сдвигается после выполнения', () => {
     const task = createTask(db, { title: 'Зарядка', dueDate: '2026-03-10', rrule: 'FREQ=DAILY;INTERVAL=1' });
-    expect(listTasks(db)[0]).toMatchObject({ id: task.id, occurrenceDate: '2026-03-10' });
+    expect(listTasks(db)[0]).toMatchObject({
+      id: task.id,
+      occurrenceDate: '2026-03-10',
+      repeatStartDate: '2026-03-10',
+    });
 
     completeTask(db, task.id, '2026-03-10');
-    expect(listTasks(db)[0]).toMatchObject({ id: task.id, occurrenceDate: '2026-03-11' });
+    expect(listTasks(db)[0]).toMatchObject({
+      id: task.id,
+      occurrenceDate: '2026-03-11',
+      repeatStartDate: '2026-03-10',
+    });
     // Серия остаётся в работе, а выполненный повтор хранится её подзадачей
     expect(getTask(db, task.id)!.status).toBe('todo');
     completeTask(db, task.id, '2026-03-10');
     expect(listTasks(db)[0].occurrenceDate).toBe('2026-03-11');
+  });
+
+  it('дату начала серии можно перенести, не меняя правило повтора', () => {
+    const task = createTask(db, { title: 'Зарядка', dueDate: '2026-03-10', rrule: 'FREQ=DAILY;INTERVAL=1' });
+    updateTask(db, task.id, { dueDate: '2026-03-12', scope: 'all' });
+    const [current] = listTasks(db);
+    expect(current).toMatchObject({ occurrenceDate: '2026-03-12', repeatStartDate: '2026-03-12' });
+    expect(current.rrule).toBe('FREQ=DAILY;INTERVAL=1');
   });
 
   it('снятие отметки возвращает повтор', () => {
@@ -167,6 +183,26 @@ describe('повторяющиеся задачи', () => {
     createTask(db, { title: 'Зарядка', dueDate: '2026-03-09', rrule: 'FREQ=DAILY;INTERVAL=1' });
     const list = listTasks(db, { from: '2026-03-10', to: '2026-03-12' });
     expect(list.map((t) => t.occurrenceDate)).toEqual(['2026-03-10', '2026-03-11', '2026-03-12']);
+  });
+
+  it('повтор с UNTIL не выходит за дедлайн серии', () => {
+    createTask(db, { title: 'Курс', dueDate: '2026-03-10', rrule: 'FREQ=DAILY;INTERVAL=1;UNTIL=20260312' });
+    const list = listTasks(db, { from: '2026-03-10', to: '2026-03-15' });
+    expect(list.map((t) => t.occurrenceDate)).toEqual(['2026-03-10', '2026-03-11', '2026-03-12']);
+    // После последнего повтора серия не появляется в будущих диапазонах
+    expect(listTasks(db, { from: '2026-03-13', to: '2026-03-15' })).toEqual([]);
+  });
+
+  it('в диапазон календаря попадает тайм-блок, пересекающий границу, а подзадачи — нет', () => {
+    const parent = createTask(db, { title: 'Родитель', dueDate: '2026-03-10' });
+    createTask(db, { title: 'Подзадача', parentId: parent.id, dueDate: '2026-03-10' });
+    createTask(db, {
+      title: 'Ночная смена',
+      scheduledStart: new Date(2026, 2, 9, 23, 0).toISOString(),
+      scheduledEnd: new Date(2026, 2, 10, 1, 0).toISOString(),
+    });
+    const range = listTasks(db, { from: '2026-03-10', to: '2026-03-10' });
+    expect(range.map((t) => t.title).sort()).toEqual(['Ночная смена', 'Родитель']);
   });
 
   it('тайм-блок повторяющейся задачи следует за датой повтора', () => {
@@ -262,6 +298,24 @@ describe('повторяющиеся задачи', () => {
     softDeleteTask(db, task.id, 'one', '2026-03-12');
     expect(softDeleteTask(db, task.id, 'all')).toBe(true);
     expect(listTasks(db, { from: '2026-03-10', to: '2026-03-15' })).toEqual([]);
+  });
+
+  it('перенос начала серии сбрасывает удалённые повторы начиная с новой даты', () => {
+    const task = createTask(db, { title: 'Зарядка', dueDate: '2026-03-10', rrule: 'FREQ=DAILY;INTERVAL=1' });
+    softDeleteTask(db, task.id, 'one', '2026-03-11');
+    softDeleteTask(db, task.id, 'one', '2026-03-12');
+    expect(listTasks(db, { from: '2026-03-10', to: '2026-03-13' }).map((t) => t.occurrenceDate)).toEqual([
+      '2026-03-10',
+      '2026-03-13',
+    ]);
+    // Явное «Начать с» 10 марта снова показывает все повторы, включая ранее удалённые 11 и 12
+    updateTask(db, task.id, { dueDate: '2026-03-10', scope: 'all' });
+    expect(listTasks(db, { from: '2026-03-10', to: '2026-03-13' }).map((t) => t.occurrenceDate)).toEqual([
+      '2026-03-10',
+      '2026-03-11',
+      '2026-03-12',
+      '2026-03-13',
+    ]);
   });
 
   it('выполнение и снятие отметки у изменённого повтора не удаляют исключение', () => {

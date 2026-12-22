@@ -139,4 +139,18 @@ describe('/api/tasks', () => {
     // Приоритет из того же запроса не сохранился
     expect((await app.request.get(`/api/tasks/${task.id}`)).body.task.priority).toBe(0);
   });
+
+  it('тайм-блок через полночь сохраняется', async () => {
+    const task = await create({
+      title: 'Ночной деплой',
+      scheduledStart: new Date(2026, 11, 23, 23, 0).toISOString(),
+      scheduledEnd: new Date(2026, 11, 24, 1, 10).toISOString(),
+    });
+    expect(task.scheduledStart).toBe(new Date(2026, 11, 23, 23, 0).toISOString());
+    expect(task.scheduledEnd).toBe(new Date(2026, 11, 24, 1, 10).toISOString());
+    expect(task.inbox).toBe(false);
+
+    const range = await app.request.get('/api/tasks').query({ from: '2026-12-24', to: '2026-12-24' });
+    expect(range.body.map((item: Task) => item.id)).toEqual([task.id]);
+  });
 });

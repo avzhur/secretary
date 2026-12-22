@@ -101,13 +101,15 @@ export function createNote(db: DB, input: NoteCreateInput): Note {
   assertProject(db, input.projectId);
   const now = new Date().toISOString();
   const id = uid();
+  // Like tasks: a note without a project goes to the inbox by default
+  const inbox = input.inbox ?? Boolean(!input.projectId);
   db.prepare(`INSERT INTO notes (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
     id,
     (input.title ?? '').trim(),
     input.body ?? '',
     input.projectId ?? null,
     input.pinned ? 1 : 0,
-    input.inbox ? 1 : 0,
+    inbox ? 1 : 0,
     now,
     now,
     null,

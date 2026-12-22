@@ -78,6 +78,7 @@ const task = (patch: Partial<Task>): Task => ({
   deletedAt: null,
   tags: [],
   occurrenceDate: null,
+  repeatStartDate: null,
   ...patch,
 });
 
@@ -283,6 +284,22 @@ describe('задачи, отметки и подписи', () => {
     });
     const marked = markedDays([allDay, timed], [task({ dueDate: '2026-12-25' })]);
     expect([...marked].sort()).toEqual(['2026-12-18', '2026-12-19', '2026-12-20', '2026-12-22', '2026-12-23', '2026-12-25']);
+  });
+
+  it('markedDays отмечает дни тайм-блоков задач, в том числе переходящих через полночь', () => {
+    const morning = task({
+      id: 'block-1',
+      dueDate: null,
+      scheduledStart: new Date(2026, 11, 21, 9, 0).toISOString(),
+      scheduledEnd: new Date(2026, 11, 21, 10, 0).toISOString(),
+    });
+    const overnight = task({
+      id: 'block-2',
+      dueDate: null,
+      scheduledStart: new Date(2026, 11, 22, 23, 0).toISOString(),
+      scheduledEnd: new Date(2026, 11, 23, 1, 0).toISOString(),
+    });
+    expect([...markedDays([], [], [morning, overnight])].sort()).toEqual(['2026-12-21', '2026-12-22', '2026-12-23']);
   });
 
   it('подпись дня повестки и метка дня недели', () => {

@@ -1,7 +1,9 @@
 import type { Request } from 'express';
 import { Router } from 'express';
+import { tx } from '../db';
 import { boolParam, h, or404, paramId, parseWith, queryStr } from '../lib/http';
 import * as links from '../services/links';
+import { convertNoteToTasks } from '../services/noteTasks';
 import {
   backlinksToNote,
   createNote,
@@ -76,6 +78,18 @@ router.post(
     or404(restoreNote(ctx.db, paramId(req)), 'Заметка не найдена');
     ctx.sse.changed('note');
     return { ok: true };
+  }),
+);
+
+router.post(
+  '/notes/:id/tasks',
+  h((req, _res, ctx) => {
+    const result = tx(ctx.db, () => convertNoteToTasks(ctx.db, paramId(req)));
+    if (result.created.length > 0) {
+      ctx.sse.changed('task');
+      ctx.sse.changed('note');
+    }
+    return result;
   }),
 );
 

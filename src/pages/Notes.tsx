@@ -1,12 +1,14 @@
-import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { NotebookPen, Pin, Plus, Search } from 'lucide-react';
+import { BackLink } from '@/components/layout/BackLink';
 import { NoteEditor } from '@/components/notes/NoteEditor';
+import { ProjectDot } from '@/components/tasks/TaskBits';
 import { Button, EmptyState, ErrorState, Input, Spinner } from '@/components/ui/primitives';
 import { Segmented } from '@/components/ui/tabs';
 import type { NoteFilter } from '@/lib/endpoints';
 import { displayTitle, noteSnippet } from '@/lib/notes';
 import { errorMessage } from '@/lib/notify';
-import { useNotes } from '@/lib/queries';
+import { useNotes, useProjectLookup } from '@/lib/queries';
 import { ru, formatTemplate } from '@/i18n/ru';
 import { cn } from '@/lib/cn';
 
@@ -22,6 +24,7 @@ const FILTERS: ReadonlyArray<{ value: FilterKey; label: string }> = [
 export function NotesPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const [params, setParams] = useSearchParams();
   // Черновик новой заметки открывается параметром new=1 — и кнопкой, и командой палитры
   const draft = params.get('new') === '1';
@@ -38,35 +41,46 @@ export function NotesPage() {
   const list = useNotes(listFilter);
   // Полный список — для подсказок [[ссылок]] и переходов по ним
   const index = useNotes({});
+  const projectOf = useProjectLookup();
 
   const setParam = (key: string, value: string) => {
     const next = new URLSearchParams(params);
     if (value === '') next.delete(key);
     else next.set(key, value);
-    setParams(next, { replace: true });
+    // Состояние возврата сохраняется при смене фильтра и поиска
+    setParams(next, { replace: true, state: location.state });
   };
 
   const setDraft = (open: boolean) => {
     const next = new URLSearchParams(params);
     if (open) next.set('new', '1');
     else next.delete('new');
-    setParams(next, { replace: true });
+    setParams(next, { replace: true, state: location.state });
   };
 
-  const openNote = (next: string) => void navigate(next === '' ? '/notes' : `/notes/${next}`);
+  const openNote = (next: string) => {
+    // Сохраняем фильтр/поиск/новый черновик — открытие заметки не должно сбрасывать их
+    const query = new URLSearchParams(params);
+    query.delete('new');
+    const qs = query.toString();
+    const path = next === '' ? '/notes' : `/notes/${next}`;
+    void navigate(qs ? `${path}?${qs}` : path, { state: location.state });
+  };
 
   const startDraft = () => {
     if (id) {
       const next = new URLSearchParams(params);
       next.set('new', '1');
-      void navigate(`/notes?${next.toString()}`);
+      void navigate(`/notes?${next.toString()}`, { state: location.state });
       return;
     }
     setDraft(true);
   };
 
   return (
-    <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,290px)_minmax(0,1fr)]">
+    <>
+      <BackLink />
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,290px)_minmax(0,1fr)]">
       <aside className="space-y-3 lg:sticky lg:top-0">
         <h1 className="text-xl font-semibold tracking-tight">{ru.notes.title}</h1>
         <Button className="w-full" onClick={startDraft}>
@@ -103,6 +117,7 @@ export function NotesPage() {
           ) : (
             (list.data ?? []).map((note) => {
               const active = note.id === id;
+              const project = note.projectId ? projectOf(note.projectId) : undefined;
               return (
                 <button
                   key={note.id}
@@ -118,6 +133,12 @@ export function NotesPage() {
                     <span className="truncate text-sm font-medium">{displayTitle(note)}</span>
                     {note.pinned && <Pin size={11} className="shrink-0 text-muted-foreground" aria-label={ru.notes.pin} />}
                   </span>
+                  {project && (
+                    <span className={cn('mt-0.5 flex items-center gap-1.5 text-xs', active ? 'text-accent-foreground/70' : 'text-muted-foreground')}>
+                      <ProjectDot color={project.color} size={7} />
+                      {project.title}
+                    </span>
+                  )}
                   <span className={cn('mt-0.5 block truncate text-xs', active ? 'text-accent-foreground/70' : 'text-muted-foreground')}>
                     {noteSnippet(note, 80)}
                   </span>
@@ -149,6 +170,7 @@ export function NotesPage() {
           />
         )}
       </section>
-    </div>
+      </div>
+    </>
   );
 }

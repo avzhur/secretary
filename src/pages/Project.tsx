@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
-import { Archive, ChevronLeft, ChevronRight, MoreHorizontal, Pencil, Plus, RotateCcw, StickyNote, Trash2 } from 'lucide-react';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Archive, ChevronRight, MoreHorizontal, Pencil, Plus, RotateCcw, StickyNote, Trash2 } from 'lucide-react';
 import { PROJECT_COLOR_HEX, PROJECT_STATUSES } from '@shared/constants';
 import type { EventItem, Task } from '@shared/types';
+import { BackLink } from '@/components/layout/BackLink';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { EventRow } from '@/components/events/EventRow';
 import { EventDialog } from '@/components/events/EventDialog';
@@ -24,28 +25,41 @@ import { Button, EmptyState, ErrorState, Spinner } from '@/components/ui/primiti
 import { deadlineText, progressText, projectProgress } from '@/lib/projects';
 import { eventColor, byStart } from '@/lib/events';
 import { errorMessage } from '@/lib/notify';
+import { backState } from '@/lib/navigation';
 import { useCreateNote, useDeleteProject, useProject, useProjectLookup, useUpdateProject } from '@/lib/queries';
-import { ru } from '@/i18n/ru';
+import { ru, formatTemplate } from '@/i18n/ru';
 import { cn } from '@/lib/cn';
 
 type Tab = 'board' | 'tasks' | 'meetings' | 'notes';
+const TAB_KEYS: ReadonlyArray<Tab> = ['board', 'tasks', 'meetings', 'notes'];
 
 /** Страница проекта: шапка с прогрессом и вкладки — доска, задачи, встречи, заметки. */
 export function ProjectPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [params, setParams] = useSearchParams();
   const query = useProject(id);
   const lookup = useProjectLookup();
   const update = useUpdateProject();
   const remove = useDeleteProject();
   const addNote = useCreateNote();
 
-  const [tab, setTab] = useState<Tab>('board');
+  // Вкладка хранится в адресе: по ней же возвращаемся из заметки и других разделов
+  const tabParam = params.get('tab');
+  const tab: Tab = TAB_KEYS.includes(tabParam as Tab) ? (tabParam as Tab) : 'board';
+  const setTab = (next: Tab) => {
+    const nextParams = new URLSearchParams(params);
+    if (next === 'board') nextParams.delete('tab');
+    else nextParams.set('tab', next);
+    setParams(nextParams, { replace: true, state: location.state });
+  };
   const [showDone, setShowDone] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [taskDialog, setTaskDialog] = useState<{ open: boolean; task: Task | null }>({ open: false, task: null });
   const [eventDialog, setEventDialog] = useState<{ open: boolean; event: EventItem | null }>({ open: false, event: null });
+  const projectUrl = `/projects/${id}${params.toString() ? `?${params.toString()}` : ''}`;
 
   if (query.isPending) return <Spinner className="m-8" />;
   if (query.isError || !query.data) {
@@ -58,30 +72,23 @@ export function ProjectPage() {
   const activeTasks = tasks.filter((task) => task.status === 'todo' || task.status === 'doing');
   const doneTasks = tasks.filter((task) => task.status === 'done');
   const projectOf = () => ({ title: project.title, color: project.color });
+  const projectBack = backState(projectUrl, formatTemplate(ru.projects.backToProject, { title: project.title }));
 
-  const tabs: ReadonlyArray<{ value: Tab; label: string }> = [
-    { value: 'board', label: ru.projects.tabBoard },
-    { value: 'tasks', label: ru.projects.tasks },
-    { value: 'meetings', label: ru.nav.meetings },
-    { value: 'notes', label: ru.nav.notes },
+  const tabs: ReadonlyArray<{ value: Tab; label: string; count: number }> = [
+    { value: 'board', label: ru.projects.tabBoard, count: activeTasks.length },
+    { value: 'tasks', label: ru.projects.tasks, count: tasks.length },
+    { value: 'meetings', label: ru.nav.meetings, count: events.upcoming.length + events.past.length },
+    { value: 'notes', label: ru.nav.notes, count: notes.length },
   ];
 
   const createNoteHere = () => {
-    addNote.mutate({ title: '', body: '', projectId: project.id }, { onSuccess: (note) => void navigate(`/notes/${note.id}`) });
+    addNote.mutate({ title: '', body: '', projectId: project.id }, { onSuccess: (note) => void navigate(`/notes/${note.id}`, { state: projectBack }) });
   };
+  const openNoteHere = (noteId: string) => void navigate(`/notes/${noteId}`, { state: projectBack });
 
   return (
     <>
-      <nav aria-label={ru.projects.backToList} className="-mt-1 mb-2">
-        <button
-          type="button"
-          onClick={() => void navigate('/projects')}
-          className="inline-flex items-center gap-1 rounded-md text-sm text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <ChevronLeft size={15} />
-          {ru.projects.title}
-        </button>
-      </nav>
+      <BackLink defaultTo="/projects" defaultLabel={ru.projects.title} />
       <PageHeader
         title={<ProjectHeading project={project} />}
         actions={
@@ -148,6 +155,9 @@ export function ProjectPage() {
             )}
           >
             {item.label}
+            <span className="ml-1.5 rounded-full bg-muted px-1.5 py-0.5 text-xs font-normal tabular-nums text-muted-foreground">
+              {item.count}
+            </span>
           </button>
         ))}
       </div>
@@ -159,7 +169,7 @@ export function ProjectPage() {
             {ru.projects.newTask}
           </Button>
           {activeTasks.length === 0 ? (
-            <EmptyState title={ru.projects.noTasks} action={<Button size="sm" onClick={() => setTaskDialog({ open: true, task: null })}>{ru.projects.newTask}</Button>} />
+            <EmptyState title={ru.projects.noTasks} />
           ) : (
             <TaskKanban tasks={tasks} projectOf={projectOf} onOpen={(task) => setTaskDialog({ open: true, task })} />
           )}
@@ -242,7 +252,7 @@ export function ProjectPage() {
           ) : (
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {notes.map((note) => (
-                <NoteCard key={note.id} note={note} onOpen={(opened) => void navigate(`/notes/${opened.id}`)} />
+                <NoteCard key={note.id} note={note} project={projectOf()} onOpen={(opened) => openNoteHere(opened.id)} />
               ))}
             </div>
           )}

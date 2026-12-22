@@ -25,6 +25,7 @@ logs/
 # Tests and tooling caches
 coverage/
 .zcode/
+.multitool/
 
 # OS files
 .DS_Store

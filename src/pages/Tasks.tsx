@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { useSearchParams } from 'react-router';
+import { useLocation, useSearchParams } from 'react-router';
 import { ChevronRight, Columns3, LayoutGrid, List, ListChecks, Plus } from 'lucide-react';
 import type { Task } from '@shared/types';
+import { BackLink } from '@/components/layout/BackLink';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { TaskDialog } from '@/components/tasks/TaskDialog';
 import { TaskFlatList, TaskGroupList } from '@/components/tasks/TaskGroupList';
@@ -40,6 +41,7 @@ function oneOf<T extends string>(value: string | null, allowed: ReadonlyArray<T>
 }
 
 export function TasksPage() {
+  const location = useLocation();
   const [params, setParams] = useSearchParams();
   const view = oneOf(params.get('view'), ['list', 'matrix', 'kanban'] as const, 'list');
   const scope = oneOf(params.get('scope'), ['active', 'inbox', 'done'] as const, 'active');
@@ -50,7 +52,8 @@ export function TasksPage() {
     const next = new URLSearchParams(params);
     if (value === defaultValue) next.delete(key);
     else next.set(key, value);
-    setParams(next, { replace: true });
+    // Состояние возврата сохраняется при смене фильтров
+    setParams(next, { replace: true, state: location.state });
   };
 
   const filter: TaskFilter = {
@@ -84,7 +87,7 @@ export function TasksPage() {
     const next = new URLSearchParams(params);
     next.delete('new');
     next.delete('open');
-    setParams(next, { replace: true });
+    setParams(next, { replace: true, state: location.state });
   };
   const onDialogChange = (open: boolean) => {
     if (open) {
@@ -148,6 +151,7 @@ export function TasksPage() {
 
   return (
     <>
+      <BackLink />
       <PageHeader
         title={ru.tasks.title}
         actions={

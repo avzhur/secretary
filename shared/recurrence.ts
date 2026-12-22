@@ -58,6 +58,20 @@ export function toRRule(rule: RecurrenceRule): string {
   return parts.join(';');
 }
 
+/** Sets or clears the UNTIL boundary of an RRULE while keeping the rest of the rule. */
+export function withUntil(value: string, until: DateString | null): string {
+  const rule = parseRRule(value);
+  if (!rule) return value;
+  return toRRule({ ...rule, until });
+}
+
+/** Returns an RRULE without UNTIL — the base shape matched against the UI presets. */
+export function stripUntil(value: string): string {
+  const rule = parseRRule(value);
+  if (!rule) return value;
+  return toRRule({ ...rule, until: null });
+}
+
 /** Черновики повторов для интерфейса. */
 export const RECURRENCE_PRESETS: ReadonlyArray<{ value: string; label: string }> = [
   { value: 'FREQ=DAILY;INTERVAL=1', label: 'Каждый день' },

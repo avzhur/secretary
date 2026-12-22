@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, KeyboardEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Bold, Code, Columns2, Eye, Heading2, Italic, Link2, List, Pencil, Pin, Plus, Quote, Trash2, X, type LucideIcon } from 'lucide-react';
+import { Bold, Code, Columns2, Eye, Heading2, Italic, Link2, List, ListChecks, Pencil, Pin, Plus, Quote, Trash2, X, type LucideIcon } from 'lucide-react';
+import { useNavigate } from 'react-router';
+import { toast } from 'sonner';
 import type { NoteUpdateInput } from '@shared/schemas';
 import type { LinkInfo, Note } from '@shared/types';
 import { MarkdownView } from '@/components/common/MarkdownView';
 import { TagInput } from '@/components/common/TagInput';
-import { SimpleSelect } from '@/components/ui/forms';
+import { SimpleSelect, Switch } from '@/components/ui/forms';
 import { ConfirmDialog } from '@/components/ui/overlays';
 import { Button, ErrorState, Spinner, Textarea } from '@/components/ui/primitives';
 import { Segmented } from '@/components/ui/tabs';
@@ -16,7 +18,7 @@ import { applyMarkdown, caretCoords, wikilinkQuery, type MarkdownTool } from '@/
 import { displayTitle, noteSnippet } from '@/lib/notes';
 import { ru, formatTemplate } from '@/i18n/ru';
 import { errorMessage } from '@/lib/notify';
-import { useCreateNote, useDeleteNote, useLinks, useNote, useProjects, useRemoveLink, useTags, useUpdateNote } from '@/lib/queries';
+import { useCreateNote, useDeleteNote, useLinks, useNote, useNoteToTasks, useProjects, useRemoveLink, useTags, useUpdateNote } from '@/lib/queries';
 import { cn } from '@/lib/cn';
 
 type NoteMode = 'edit' | 'split' | 'view';
@@ -67,6 +69,7 @@ interface NoteEditorProps {
 /** Редактор заметки: автосохранение, панель инструментов, подсказки [[ссылок]], обратные ссылки. */
 export function NoteEditor({ id, draft = false, allNotes, onOpenNote, onCreated, onCancel }: NoteEditorProps) {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const activeId = draft ? undefined : id;
   const detail = useNote(activeId);
   const links = useLinks(activeId ? { type: 'note', id: activeId } : null);
@@ -75,6 +78,7 @@ export function NoteEditor({ id, draft = false, allNotes, onOpenNote, onCreated,
   const update = useUpdateNote(true);
   const remove = useDeleteNote();
   const unlink = useRemoveLink();
+  const toTasks = useNoteToTasks(true);
   const createNote = useCreateNote();
   const submitDraft = useCreateNote(true);
 
@@ -88,6 +92,9 @@ export function NoteEditor({ id, draft = false, allNotes, onOpenNote, onCreated,
   const [shownFor, setShownFor] = useState('');
   const [dirty, setDirty] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // null — «по умолчанию»: без проекта заметка попадает во входящие, как задача
+  const [draftInbox, setDraftInbox] = useState<boolean | null>(null);
+  const [draftProjectId, setDraftProjectId] = useState<string | null>(null);
   const [missing, setMissing] = useState<string | null>(null);
   const [suggest, setSuggest] = useState<Suggestion | null>(null);
   const [cursor, setCursor] = useState(0);
@@ -145,9 +152,42 @@ export function NoteEditor({ id, draft = false, allNotes, onOpenNote, onCreated,
     update.mutate({ id: activeId, patch: value });
   };
 
+  const convertToTasks = async () => {
+    if (!activeId || toTasks.isPending) return;
+    if (dirty) {
+      window.clearTimeout(timer.current);
+      try {
+        await update.mutateAsync({ id: activeId, patch: { title, body } });
+        setDirty(false);
+      } catch {
+        return;
+      }
+    }
+    toTasks.mutate(activeId, {
+      onSuccess: (result) => {
+        if (result.created.length > 0) {
+          toast.success(
+            result.skipped > 0
+              ? formatTemplate(ru.notes.tasksCreatedSkipped, { created: result.created.length, skipped: result.skipped })
+              : formatTemplate(ru.notes.tasksCreated, { count: result.created.length }),
+          );
+        } else {
+          toast.info(ru.notes.tasksAllLinked);
+        }
+      },
+    });
+  };
+
+  const openLink = (link: LinkInfo) => {
+    if (link.type === 'task') navigate(`/tasks?open=${link.id}`);
+    else if (link.type === 'project') navigate(`/projects/${link.id}`);
+    else if (link.type === 'note') onOpenNote(link.id);
+  };
+
   const saveDraft = () => {
+    const inbox = draftInbox ?? draftProjectId === null;
     submitDraft.mutate(
-      { title: title.trim(), body },
+      { title: title.trim(), body, projectId: draftProjectId, inbox },
       { onSuccess: (created) => onCreated?.(created) },
     );
   };
@@ -236,7 +276,7 @@ export function NoteEditor({ id, draft = false, allNotes, onOpenNote, onCreated,
   }
 
   const backlinks = detail.data?.backlinks ?? [];
-  const error = update.error ?? remove.error ?? createNote.error ?? submitDraft.error;
+  const error = update.error ?? remove.error ?? createNote.error ?? submitDraft.error ?? toTasks.error;
   const showEditor = mode !== 'view';
   const showPreview = mode !== 'edit';
   const canCreate = title.trim() !== '' || body.trim() !== '';
@@ -266,6 +306,19 @@ export function NoteEditor({ id, draft = false, allNotes, onOpenNote, onCreated,
           </Button>
         )}
         <Segmented ariaLabel={ru.notes.modeLabel} value={mode} onChange={setMode} options={MODES} />
+        {!draft && note && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void convertToTasks()}
+            disabled={toTasks.isPending || update.isPending}
+            title={ru.notes.toTasksTooltip}
+            aria-label={ru.notes.toTasksTooltip}
+          >
+            {toTasks.isPending ? <Spinner className="h-3.5 w-3.5" /> : <ListChecks size={15} className="shrink-0" />}
+            {ru.notes.toTasks}
+          </Button>
+        )}
         {draft ? (
           <>
             <Button variant="outline" size="sm" onClick={onCancel} disabled={submitDraft.isPending}>
@@ -299,28 +352,51 @@ export function NoteEditor({ id, draft = false, allNotes, onOpenNote, onCreated,
           maxLength={300}
           className="w-full bg-transparent text-xl font-semibold outline-none placeholder:text-muted-foreground"
         />
-        {!draft && note && (
+        {(draft || note) && (
           <div className="flex flex-wrap items-center gap-2">
             <SimpleSelect
               aria-label={ru.events.project}
-              value={note.projectId ?? NO_PROJECT}
-              onValueChange={(value) => patch({ projectId: value === NO_PROJECT ? null : value })}
+              value={draft ? draftProjectId ?? NO_PROJECT : note?.projectId ?? NO_PROJECT}
+              onValueChange={(value) => {
+                const projectId = value === NO_PROJECT ? null : value;
+                if (draft) {
+                  setDraftProjectId(projectId);
+                } else {
+                  patch({ projectId });
+                }
+              }}
               options={[
                 { value: NO_PROJECT, label: ru.events.noProject },
                 ...(projects.data ?? []).map((project) => ({ value: project.id, label: project.title })),
               ]}
               className="w-48"
             />
-            <div className="min-w-48 flex-1">
-              <TagInput
-                value={note.tags.map((tag) => tag.name)}
-                onChange={(names) => patch({ tags: names })}
-                suggestions={(tags.data ?? []).map((tag) => tag.name)}
-                placeholder={ru.tasks.tagsPlaceholder}
-              />
-            </div>
+            {!draft && note && (
+              <div className="min-w-48 flex-1">
+                <TagInput
+                  value={note.tags.map((tag) => tag.name)}
+                  onChange={(names) => patch({ tags: names })}
+                  suggestions={(tags.data ?? []).map((tag) => tag.name)}
+                  placeholder={ru.tasks.tagsPlaceholder}
+                />
+              </div>
+            )}
           </div>
         )}
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface/60 px-3 py-2">
+          <div className="min-w-0">
+            <p className="text-sm font-medium">{ru.notes.inboxLabel}</p>
+            <p className="text-xs text-muted-foreground">{ru.notes.inboxHint}</p>
+          </div>
+          <Switch
+            aria-label={ru.notes.inboxLabel}
+            checked={draft ? draftInbox ?? draftProjectId === null : Boolean(note?.inbox)}
+            onCheckedChange={(checked) => {
+              if (draft) setDraftInbox(checked);
+              else patch({ inbox: checked });
+            }}
+          />
+        </div>
       </div>
 
       {showEditor && (
@@ -444,7 +520,18 @@ export function NoteEditor({ id, draft = false, allNotes, onOpenNote, onCreated,
                 {links.data.map((link) => (
                   <li key={`${link.type}-${link.id}`} className="inline-flex items-center gap-1 rounded-md border border-border py-0.5 pl-2 pr-1 text-xs">
                     <span className="text-muted-foreground">{LINK_TYPE_LABEL[link.type]}</span>
-                    <span className="max-w-48 truncate">{link.title}</span>
+                    {['task', 'project', 'note'].includes(link.type) ? (
+                      <button
+                        type="button"
+                        onClick={() => openLink(link)}
+                        className="max-w-48 truncate rounded text-left hover:underline"
+                        title={link.title}
+                      >
+                        {link.title}
+                      </button>
+                    ) : (
+                      <span className="max-w-48 truncate">{link.title}</span>
+                    )}
                     <button
                       type="button"
                       aria-label={`${ru.notes.deleteLink}: ${link.title}`}

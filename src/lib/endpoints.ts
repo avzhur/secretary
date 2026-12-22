@@ -172,6 +172,7 @@ export const notesApi = {
   update: (id: string, patch: NoteCreateInput): Promise<Note> => api.patch(`/notes/${id}`, patch),
   remove: (id: string): Promise<{ ok: true }> => api.delete(`/notes/${id}`),
   links: (id: string): Promise<LinkInfo[]> => api.get(`/notes/${id}/links`),
+  toTasks: (id: string): Promise<{ created: Task[]; skipped: number }> => api.post(`/notes/${id}/tasks`, {}),
 };
 
 // --- Теги и связи ------------------------------------------------------------

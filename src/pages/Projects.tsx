@@ -19,6 +19,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import type { Project } from '@shared/types';
+import { BackLink } from '@/components/layout/BackLink';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { ProjectCard } from '@/components/projects/ProjectCard';
 import { ProjectDialog } from '@/components/projects/ProjectDialog';
@@ -65,6 +66,7 @@ export function ProjectsPage() {
 
   return (
     <>
+      <BackLink />
       <PageHeader
         title={ru.projects.title}
         subtitle={ru.projects.subtitle}

@@ -56,6 +56,8 @@ export interface Task {
   tags: Tag[];
   /** Для повторяющейся задачи — повтор, который показывается пользователю сейчас. */
   occurrenceDate: DateString | null;
+  /** Для повторяющейся задачи — дата первого повтора серии. */
+  repeatStartDate: DateString | null;
 }
 
 export interface EventParticipant {
@@ -235,7 +237,10 @@ export interface WeekReview {
   tasksCreated: number;
   tasksCompletedPerDay: number[];
   tasksOverdueNow: number;
+  /** Всего записей во входящих: задачи + заметки */
   inboxCount: number;
+  inboxTasks: number;
+  inboxNotes: number;
   meetingMinutes: number;
   pomodoroMinutes: number;
   habitChecks: number;

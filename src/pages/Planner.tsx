@@ -7,6 +7,7 @@ import { toLocalDate } from '@shared/recurrence';
 import { formatMinutes } from '@shared/utils';
 import type { DateString, PlannedBlock } from '@shared/types';
 import { WeekNav } from '@/components/common/WeekNav';
+import { BackLink } from '@/components/layout/BackLink';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { ConfirmDialog } from '@/components/ui/overlays';
 import { Badge, Button, EmptyState, ErrorState, Spinner } from '@/components/ui/primitives';
@@ -60,12 +61,13 @@ export function PlannerPage() {
 
   return (
     <>
+      <BackLink />
       <PageHeader
         title={ru.planner.title}
         subtitle={ru.planner.subtitle}
         actions={
           <>
-            <Link to="/review" className={buttonVariants({ variant: 'outline' })}>
+            <Link to={`/review?week=${weekStart}`} className={buttonVariants({ variant: 'outline' })}>
               {ru.planner.reviewLink}
             </Link>
             <Button onClick={() => setConfirmOpen(true)} disabled={placed.length === 0 || apply.isPending}>

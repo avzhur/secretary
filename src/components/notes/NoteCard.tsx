@@ -1,15 +1,18 @@
 import { Pin } from 'lucide-react';
 import type { Note } from '@shared/types';
+import { ProjectDot } from '@/components/tasks/TaskBits';
 import { ru } from '@/i18n/ru';
 import { displayTitle, noteSnippet } from '@/lib/notes';
 
 interface NoteCardProps {
   note: Note;
+  /** Цвет и название проекта — показываются под заголовком, как у задач */
+  project?: { title: string; color: string } | null;
   onOpen: (note: Note) => void;
 }
 
-/** Заметка в списках: заголовок, первые строки текста, метки. */
-export function NoteCard({ note, onOpen }: NoteCardProps) {
+/** Заметка в списках: заголовок, первые строки текста, проект и метки. */
+export function NoteCard({ note, project, onOpen }: NoteCardProps) {
   const snippet = noteSnippet(note);
   return (
     <button
@@ -22,8 +25,14 @@ export function NoteCard({ note, onOpen }: NoteCardProps) {
         <span className="truncate text-sm font-semibold">{displayTitle(note)}</span>
       </span>
       {snippet && <span className="mt-1 line-clamp-2 text-xs text-muted-foreground">{snippet}</span>}
-      {note.tags.length > 0 && (
-        <span className="mt-auto flex flex-wrap gap-1 pt-2">
+      {(project || note.tags.length > 0) && (
+        <span className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 pt-2">
+          {project && (
+            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+              <ProjectDot color={project.color} size={7} />
+              {project.title}
+            </span>
+          )}
           {note.tags.map((tag) => (
             <span key={tag.id} className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
               #{tag.name}

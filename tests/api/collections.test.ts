@@ -77,7 +77,7 @@ describe('/api/projects', () => {
 
 describe('/api/notes', () => {
   it('создание, поиск, обратные ссылки, удаление', async () => {
-    const meeting = (await post('/api/notes', { title: 'Встреча с командой', body: 'Обсудили запуск', tags: ['работа'] })).body as Note;
+    const meeting = (await post('/api/notes', { title: 'Встреча с командой', body: 'Обсудили запуск', tags: ['работа'], inbox: false })).body as Note;
     const idea = (await post('/api/notes', { body: 'Подробности — [[Встреча с командой]]', inbox: true })).body as Note;
     // Без заголовка названием становится первая строка текста
     expect(idea.title).toBe('');
@@ -102,6 +102,76 @@ describe('/api/notes', () => {
     expect((await app.request.delete(`/api/notes/${idea.id}`)).body).toEqual({ ok: true });
     expect((await app.request.delete(`/api/notes/${idea.id}`)).status).toBe(404);
     expect((await get(`/api/notes/${meeting.id}`)).body.backlinks).toEqual([]);
+  });
+
+  it('ручной перевод заметки во входящие и обратно', async () => {
+    const project = (await post('/api/projects', { title: 'Работа' })).body as Project;
+    const note = (await post('/api/notes', { title: 'Идея', projectId: project.id })).body as Note;
+    expect(note.inbox).toBe(false);
+    // Без проекта заметка по умолчанию попадает во входящие, как задача
+    expect((await post('/api/notes', { title: 'Без проекта' })).body).toMatchObject({ inbox: true });
+    expect((await post('/api/notes', { title: 'Явно не входящая', inbox: false })).body).toMatchObject({ inbox: false });
+
+    const sent = await app.request.patch(`/api/notes/${note.id}`).send({ inbox: true });
+    expect(sent.body).toMatchObject({ inbox: true, projectId: project.id });
+    expect((await get('/api/notes', { inbox: 'true' })).body.map((n: Note) => n.id)).toContain(note.id);
+
+    // Правка текста не сбрасывает флаг входящих
+    const edited = await app.request.patch(`/api/notes/${note.id}`).send({ title: 'Идея 2' });
+    expect(edited.body).toMatchObject({ inbox: true });
+
+    const taken = await app.request.patch(`/api/notes/${note.id}`).send({ inbox: false });
+    expect(taken.body).toMatchObject({ inbox: false });
+    expect((await get('/api/notes', { inbox: 'true' })).body.map((n: Note) => n.id)).not.toContain(note.id);
+  });
+
+  it('перевод заметки в задачи с чек-листом', async () => {
+    const project = (await post('/api/projects', { title: 'Сайт' })).body as Project;
+    const note = (await post('/api/notes', {
+      title: 'План',
+      body: '- [ ] Сверить макет\n- [x] Готовая\n- [ ] Дать отчёт\n- [ ] Сверить макет',
+      projectId: project.id,
+      tags: ['работа'],
+    })).body as Note;
+
+    const sent = await post(`/api/notes/${note.id}/tasks`);
+    expect(sent.status).toBe(200);
+    expect(sent.body).toMatchObject({ skipped: 0 });
+    const created = sent.body.created as Task[];
+    expect(created).toHaveLength(2);
+    expect(created.map((t) => t.title)).toEqual(['Сверить макет', 'Дать отчёт']);
+    expect(created.every((t) => t.projectId === project.id)).toBe(true);
+    expect(created.every((t) => t.inbox === false && t.tags.map((tag) => tag.name).includes('работа'))).toBe(true);
+
+    for (const task of created) {
+      const links = await get(`/api/links`, { type: 'note', id: note.id });
+      expect(links.body.map((link: { type: string; id: string }) => link.id)).toContain(task.id);
+      const detail = await get(`/api/tasks/${task.id}`);
+      expect(detail.body.task.id).toBe(task.id);
+    }
+
+    // Повторно те же задачи не создаются — всё уже привязано к заметке
+    const second = await post(`/api/notes/${note.id}/tasks`);
+    expect(second.status).toBe(200);
+    expect(second.body.created).toEqual([]);
+    expect(second.body.skipped).toBe(2);
+
+    // Все пункты отмечены — нечего переносить
+    const done = (await post('/api/notes', { body: '- [x] Готово', inbox: false })).body as Note;
+    expect((await post(`/api/notes/${done.id}/tasks`)).status).toBe(400);
+  });
+
+  it('перевод заметки без чек-листа создаёт одну задачу', async () => {
+    const note = (await post('/api/notes', { title: 'Идея', body: 'Подробности в заметке', inbox: false })).body as Note;
+    const result = await post(`/api/notes/${note.id}/tasks`);
+    expect(result.status).toBe(200);
+    const created = result.body.created as Task[];
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({ title: 'Идея', description: 'Подробности в заметке', inbox: false });
+    expect((await post(`/api/notes/${note.id}/tasks`)).body.skipped).toBe(1);
+
+    expect((await post('/api/notes/nope/tasks')).status).toBe(404);
+    expect((await post(`/api/notes/${note.id}/tasks`)).status).toBe(200); // повтор без изменения не создаёт дублей
   });
 });
 

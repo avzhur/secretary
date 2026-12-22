@@ -266,19 +266,28 @@ export function TodayPage() {
                 <p className="mt-2 text-sm text-muted-foreground">{ru.today.pinnedEmpty}</p>
               ) : (
                 <ul className="mt-3 space-y-2">
-                  {today.data.pinnedNotes.map((note) => (
-                    <li key={note.id}>
-                      <Link
-                        to={`/notes/${note.id}`}
-                        className="block rounded-lg border border-border bg-background/60 px-3 py-2 transition-colors hover:bg-muted"
-                      >
-                        <span className="block truncate text-sm font-medium">{displayTitle(note)}</span>
-                        {noteSnippet(note, 80) && (
-                          <span className="mt-0.5 block truncate text-xs text-muted-foreground">{noteSnippet(note, 80)}</span>
-                        )}
-                      </Link>
-                    </li>
-                  ))}
+                  {today.data.pinnedNotes.map((note) => {
+                    const project = projectInfo(note.projectId);
+                    return (
+                      <li key={note.id}>
+                        <Link
+                          to={`/notes/${note.id}`}
+                          className="block rounded-lg border border-border bg-background/60 px-3 py-2 transition-colors hover:bg-muted"
+                        >
+                          <span className="block truncate text-sm font-medium">{displayTitle(note)}</span>
+                          {project && (
+                            <span className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                              <ProjectDot color={project.color} size={7} />
+                              {project.title}
+                            </span>
+                          )}
+                          {noteSnippet(note, 80) && (
+                            <span className="mt-0.5 block truncate text-xs text-muted-foreground">{noteSnippet(note, 80)}</span>
+                          )}
+                        </Link>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </section>

@@ -182,7 +182,11 @@ export function splitTasks(tasks: ReadonlyArray<Task>): { blocks: Task[]; due: T
 }
 
 /** Дни, на которые что-то запланировано, — для точек в мини-календаре. */
-export function markedDays(events: ReadonlyArray<EventItem>, due: ReadonlyArray<Task>): Set<DateString> {
+export function markedDays(
+  events: ReadonlyArray<EventItem>,
+  due: ReadonlyArray<Task>,
+  blocks: ReadonlyArray<Task> = [],
+): Set<DateString> {
   const marked = new Set<DateString>();
   const span = (start: string, end: string, allDay: boolean) => {
     const first = allDay ? start : toLocalDate(new Date(start));
@@ -191,6 +195,16 @@ export function markedDays(events: ReadonlyArray<EventItem>, due: ReadonlyArray<
   };
   for (const event of events) span(event.startAt, event.endAt, event.allDay);
   for (const task of due) if (task.dueDate) marked.add(task.dueDate);
+  for (const task of blocks) {
+    if (task.scheduledStart) marked.add(toLocalDate(new Date(task.scheduledStart)));
+    // A block lasting past midnight is marked on every day it covers
+    if (task.scheduledEnd) {
+      const end = toLocalDate(new Date(new Date(task.scheduledEnd).getTime() - 1));
+      for (let date = noon(toLocalDate(new Date(task.scheduledStart!))); toLocalDate(date) <= end; date = shiftDays(date, 1)) {
+        marked.add(toLocalDate(date));
+      }
+    }
+  }
   return marked;
 }
 

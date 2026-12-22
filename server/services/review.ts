@@ -74,6 +74,8 @@ export function buildWeekReview(db: DB, weekStart: DateString): WeekReview {
 
   // В обзор попадают только живые проекты — завершённые и архивные не отвлекают
   const projects = listProjectsDetailed(db).filter((p) => p.status === 'active' || p.status === 'paused');
+  const inboxTasks = active.filter((t) => t.inbox).length;
+  const inboxNotes = listNotes(db, { inbox: true }).length;
 
   return {
     weekStart,
@@ -82,7 +84,9 @@ export function buildWeekReview(db: DB, weekStart: DateString): WeekReview {
     tasksCreated,
     tasksCompletedPerDay,
     tasksOverdueNow: active.filter((t) => t.dueDate !== null && t.dueDate < today).length,
-    inboxCount: active.filter((t) => t.inbox).length + listNotes(db, { inbox: true }).length,
+    inboxCount: inboxTasks + inboxNotes,
+    inboxTasks,
+    inboxNotes,
     meetingMinutes,
     pomodoroMinutes: focusMinutes(db, weekStart, weekEnd),
     habitChecks,

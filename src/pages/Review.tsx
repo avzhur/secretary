@@ -1,7 +1,6 @@
-import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { AlertTriangle, CalendarRange, CheckCircle2, ChevronRight, Circle } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CalendarRange, CheckCircle2, ChevronRight } from 'lucide-react';
 import { PROJECT_COLOR_HEX, WEEKDAYS_SHORT } from '@shared/constants';
 import { toLocalDate } from '@shared/recurrence';
 import { formatMinutes } from '@shared/utils';
@@ -11,8 +10,9 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { ProjectDot } from '@/components/tasks/TaskBits';
 import { Badge, ErrorState, Spinner } from '@/components/ui/primitives';
 import { buttonVariants } from '@/components/ui/variants';
-import { formatDayMonth, noon, weekOf } from '@/lib/dates';
+import { formatDayMonth, isDateOnly, noon, weekOf } from '@/lib/dates';
 import { errorMessage } from '@/lib/notify';
+import { backState } from '@/lib/navigation';
 import { ru, formatTemplate } from '@/i18n/ru';
 import { useReview } from '@/lib/queries';
 import { cn } from '@/lib/cn';
@@ -34,7 +34,20 @@ function habitPercent(checks: number, target: number): number {
 
 /** «Обзор недели»: итоги, график по дням, проекты, чек-лист и планы без следующего шага. */
 export function ReviewPage() {
-  const [weekStart, setWeekStart] = useState<DateString>(() => toLocalDate(weekOf(new Date())[0]));
+  const [params, setParams] = useSearchParams();
+  const currentWeek = toLocalDate(weekOf(new Date())[0]);
+  const weekParam = params.get('week');
+  // Неделя хранится в адресе, чтобы возврат из соседних разделов открывал тот же обзор
+  const weekStart: DateString =
+    weekParam && isDateOnly(weekParam) ? toLocalDate(weekOf(noon(weekParam))[0]) : currentWeek;
+  const setWeekStart = (next: DateString) => {
+    const nextParams = new URLSearchParams(params);
+    if (next === currentWeek) nextParams.delete('week');
+    else nextParams.set('week', next);
+    setParams(nextParams, { replace: true });
+  };
+  const reviewUrl = weekStart === currentWeek ? '/review' : `/review?week=${weekStart}`;
+  const back = backState(reviewUrl, ru.review.title);
   const review = useReview(weekStart);
 
   return (
@@ -75,7 +88,18 @@ export function ReviewPage() {
               })}
             />
             <StatCard label={ru.review.overdue} value={String(review.data.tasksOverdueNow)} />
-            <StatCard label={ru.review.inbox} value={String(review.data.inboxCount)} />
+            <StatCard
+              label={ru.review.inbox}
+              value={String(review.data.inboxCount)}
+              hint={
+                review.data.inboxCount > 0
+                  ? formatTemplate(ru.review.inboxBreakdown, {
+                      tasks: review.data.inboxTasks,
+                      notes: review.data.inboxNotes,
+                    })
+                  : undefined
+              }
+            />
           </div>
 
           <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
@@ -142,6 +166,7 @@ export function ReviewPage() {
                         <li key={project.id}>
                           <Link
                             to={`/projects/${project.id}`}
+                            state={back}
                             className="block rounded-lg border border-border bg-background/60 px-3 py-2.5 transition-colors hover:bg-muted"
                           >
                             <div className="flex items-center justify-between gap-2">
@@ -187,6 +212,7 @@ export function ReviewPage() {
                       <li key={project.id}>
                         <Link
                           to={`/projects/${project.id}`}
+                          state={back}
                           className={buttonVariants({ variant: 'outline', size: 'sm' })}
                         >
                           {project.title}
@@ -201,14 +227,22 @@ export function ReviewPage() {
             <aside className="min-w-0 space-y-5">
               <section className="rounded-xl border border-border bg-surface/60 p-4 sm:p-5">
                 <h2 className="text-base font-semibold">{ru.review.checklistTitle}</h2>
+                <p className="mt-1 text-xs text-muted-foreground">{ru.review.checklistHint}</p>
                 <ul className="mt-2 divide-y divide-border">
                   {[
                     {
-                      key: 'inbox',
-                      done: review.data.inboxCount === 0,
-                      label: ru.review.checkInbox,
-                      count: review.data.inboxCount,
+                      key: 'inbox-tasks',
+                      done: review.data.inboxTasks === 0,
+                      label: ru.review.checkInboxTasks,
+                      count: review.data.inboxTasks,
                       to: '/tasks?scope=inbox',
+                    },
+                    {
+                      key: 'inbox-notes',
+                      done: review.data.inboxNotes === 0,
+                      label: ru.review.checkInboxNotes,
+                      count: review.data.inboxNotes,
+                      to: '/notes?filter=inbox',
                     },
                     {
                       key: 'overdue',
@@ -228,13 +262,19 @@ export function ReviewPage() {
                     <li key={item.key}>
                       <Link
                         to={item.to}
+                        state={back}
                         className="flex items-center gap-2.5 py-2 text-sm transition-colors hover:text-primary"
                       >
-                        {item.done ? (
-                          <CheckCircle2 size={17} className="shrink-0 text-emerald-500" />
-                        ) : (
-                          <Circle size={17} className="shrink-0 text-muted-foreground/60" />
-                        )}
+                        <span
+                          title={item.done ? ru.review.statusDone : ru.review.statusPending}
+                          className="inline-flex shrink-0"
+                        >
+                          {item.done ? (
+                            <CheckCircle2 size={17} className="text-emerald-500" aria-hidden="true" />
+                          ) : (
+                            <AlertCircle size={17} className="text-amber-500" aria-hidden="true" />
+                          )}
+                        </span>
                         <span className={cn('min-w-0 flex-1', item.done && 'text-muted-foreground')}>
                           {item.label}
                         </span>
@@ -246,11 +286,11 @@ export function ReviewPage() {
                   <li>
                     <Link
                       to="/planner"
+                      state={back}
                       className="flex items-center gap-2.5 py-2 text-sm transition-colors hover:text-primary"
                     >
-                      <CalendarRange size={17} className="shrink-0 text-primary" />
+                      <CalendarRange size={17} className="shrink-0 text-muted-foreground" aria-hidden="true" />
                       <span className="min-w-0 flex-1">{ru.review.checkPlan}</span>
-                      <span className="shrink-0 text-xs font-medium text-primary">{ru.review.goPlanner}</span>
                       <ChevronRight size={15} className="shrink-0 text-muted-foreground" />
                     </Link>
                   </li>

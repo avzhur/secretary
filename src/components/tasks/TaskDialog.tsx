@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { CalendarPlus, Plus, Repeat, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { PRIORITIES, TASK_STATUSES } from '@shared/constants';
-import { RECURRENCE_NONE, RECURRENCE_PRESETS, describeRRule, toLocalDate, toLocalTime } from '@shared/recurrence';
+import { RECURRENCE_NONE, RECURRENCE_PRESETS, describeRRule, parseRRule, stripUntil, toLocalDate, toLocalTime, withUntil } from '@shared/recurrence';
 import type { TaskCreateInput, TaskUpdateInput } from '@shared/schemas';
 import type { Priority, Task, TaskStatus } from '@shared/types';
 import { TagInput } from '@/components/common/TagInput';
@@ -14,9 +14,9 @@ import { ConfirmDialog, Dialog } from '@/components/ui/overlays';
 import { Button, Field, Input, Spinner, Textarea } from '@/components/ui/primitives';
 import { Segmented } from '@/components/ui/tabs';
 import { ApiError } from '@/lib/api';
-import { toMoment } from '@/lib/dates';
 import { ru, formatTemplate } from '@/i18n/ru';
 import { errorMessage } from '@/lib/notify';
+import { blockMoments, isOvernightBlock, timeBlockError, type TimeBlockError } from '@/lib/timeBlock';
 import { keys, useCreateTask, useDeleteTask, useProjects, useTags, useTask, useUpdateTask } from '@/lib/queries';
 import { cn } from '@/lib/cn';
 import { TaskCheckbox } from './TaskBits';
@@ -44,9 +44,14 @@ interface TaskDraft {
   projectId: string | null;
   status: TaskStatus;
   priority: Priority;
+  /** Дедлайн обычной задачи или последний день серии (UNTIL) для повторяющейся */
   dueDate: string;
+  /** Дата первого повтора серии; пустая — сегодня */
+  repeatStart: string;
+  /** Пользователь явно выбирал дату начала серии в этом окне */
+  repeatStartTouched: boolean;
   dueTime: string;
-  /** Тайм-блок: дата, начало и конец (в один день) */
+  /** Тайм-блок: дата начала, начало и конец (конец раньше начала — на следующий день) */
   blockDate: string;
   blockStart: string;
   blockEnd: string;
@@ -74,6 +79,8 @@ function emptyDraft(defaults?: TaskDialogProps['defaults']): TaskDraft {
     status: 'todo',
     priority: 0,
     dueDate: defaults?.dueDate ?? '',
+    repeatStart: '',
+    repeatStartTouched: false,
     dueTime: '',
     blockDate: '',
     blockStart: '',
@@ -88,58 +95,67 @@ function emptyDraft(defaults?: TaskDialogProps['defaults']): TaskDraft {
 function draftFromTask(task: Task): TaskDraft {
   const start = task.scheduledStart ? new Date(task.scheduledStart) : null;
   const end = task.scheduledEnd ? new Date(task.scheduledEnd) : null;
+  const rule = task.rrule ? parseRRule(task.rrule) : null;
   return {
     title: task.title,
     description: task.description,
     projectId: task.projectId,
     status: task.status,
     priority: task.priority,
-    dueDate: task.dueDate ?? '',
+    // For a recurring task the date field is the deadline (UNTIL), not the first occurrence
+    dueDate: rule ? (rule.until ?? '') : (task.dueDate ?? ''),
+    repeatStart: rule ? (task.repeatStartDate ?? task.dueDate ?? '') : '',
+    repeatStartTouched: false,
     dueTime: task.dueTime ?? '',
     blockDate: start ? toLocalDate(start) : '',
     blockStart: start ? toLocalTime(start) : '',
     blockEnd: end ? toLocalTime(end) : '',
     estimateMinutes: task.estimateMinutes === null ? '' : String(task.estimateMinutes),
-    rrule: task.rrule ?? '',
+    rrule: task.rrule ? stripUntil(task.rrule) : '',
     tags: task.tags.map((tag) => tag.name),
     inbox: task.inbox,
   };
 }
 
-/** Тайм-блок в порядке, если он не задан или у него заполнены начало и конец, причём конец позже. */
+/** Тайм-блок в порядке, если он не задан или заполнены начало и конец с разным временем. */
 function validBlock(draft: TaskDraft): boolean {
-  if (!draft.blockDate) return true;
-  return Boolean(draft.blockStart && draft.blockEnd && draft.blockEnd > draft.blockStart);
+  return timeBlockError(draft) === null;
 }
 
 function blockOf(draft: TaskDraft): Pick<TaskCreateInput, 'scheduledStart' | 'scheduledEnd'> {
-  if (!draft.blockDate || !draft.blockStart || !draft.blockEnd) return { scheduledStart: null, scheduledEnd: null };
-  return {
-    scheduledStart: toMoment(draft.blockDate, draft.blockStart).toISOString(),
-    scheduledEnd: toMoment(draft.blockDate, draft.blockEnd).toISOString(),
-  };
+  return blockMoments(draft) ?? { scheduledStart: null, scheduledEnd: null };
+}
+
+/** First occurrence date for a recurring rule: the chosen start, today, or the deadline if it is already past. */
+function repeatStartOf(draft: Pick<TaskDraft, 'repeatStart' | 'dueDate'>): string {
+  if (draft.repeatStart !== '') return draft.repeatStart;
+  const today = toLocalDate(new Date());
+  return draft.dueDate !== '' && draft.dueDate < today ? draft.dueDate : today;
 }
 
 function toInput(draft: TaskDraft): TaskCreateInput {
+  const repeating = draft.rrule !== '';
+  const dueDate = repeating ? repeatStartOf(draft) : draft.dueDate || null;
+  const rrule = repeating ? withUntil(draft.rrule, draft.dueDate || null) : null;
   return {
     title: draft.title.trim(),
     description: draft.description,
     projectId: draft.projectId,
     status: draft.status,
     priority: draft.priority,
-    dueDate: draft.dueDate || null,
+    dueDate,
     dueTime: draft.dueTime || null,
     ...blockOf(draft),
     estimateMinutes: draft.estimateMinutes === '' ? null : Number(draft.estimateMinutes),
-    rrule: draft.rrule || null,
+    rrule,
     tags: draft.tags,
     inbox: draft.inbox,
   };
 }
 
-/** Во входящих по умолчанию: нет ни проекта, ни срока, ни тайм-блока. */
+/** Во входящих по умолчанию: нет ни проекта, ни срока, ни тайм-блока и задача не повторяется. */
 function isAutoInbox(draft: TaskDraft): boolean {
-  return draft.projectId === null && draft.dueDate === '' && draft.blockDate === '';
+  return draft.rrule === '' && draft.projectId === null && draft.dueDate === '' && draft.blockDate === '';
 }
 
 /** Изменённые поля формы → поля для сервера. Незавершённый тайм-блок не отправляется. */
@@ -175,13 +191,13 @@ interface TaskFieldsProps {
   projects: ReadonlyArray<{ id: string; title: string }> | undefined;
   tagNames: ReadonlyArray<string>;
   /** Тайм-блок заполнен неверно — показать ошибку под ним */
-  blockInvalid?: boolean;
+  blockError?: TimeBlockError | null;
   /** Показывать переключатель «к выполнению / в работе» */
   showStatus?: boolean;
 }
 
 /** Боковая колонка формы: проект, приоритет, срок, повторение, тайм-блок, метки. */
-function TaskFields({ draft, set, projects, tagNames, blockInvalid = false, showStatus = false }: TaskFieldsProps) {
+function TaskFields({ draft, set, projects, tagNames, blockError = null, showStatus = false }: TaskFieldsProps) {
   return (
     <div className="space-y-4">
       {showStatus && (
@@ -214,11 +230,37 @@ function TaskFields({ draft, set, projects, tagNames, blockInvalid = false, show
           options={PRIORITIES.map((priority) => ({ value: String(priority.value), label: priority.label }))}
         />
       </Field>
+      <Field label={ru.tasks.repeat}>
+        <SimpleSelect
+          aria-label={ru.tasks.repeat}
+          value={draft.rrule || RECURRENCE_NONE}
+          onValueChange={(value) => {
+            const rrule = value === RECURRENCE_NONE ? '' : value;
+            if (rrule === '') {
+              set({ rrule });
+              return;
+            }
+            const start = repeatStartOf(draft);
+            set(draft.blockDate ? { rrule, repeatStart: start, blockDate: start } : { rrule, repeatStart: start });
+          }}
+          options={REPEAT_OPTIONS}
+        />
+      </Field>
+      {draft.rrule !== '' && (
+        <Field label={ru.tasks.repeatStart} hint={ru.tasks.repeatStartHint}>
+          <DateField
+            ariaLabel={ru.tasks.repeatStart}
+            value={draft.repeatStart}
+            onChange={(repeatStart) => set({ repeatStart, repeatStartTouched: true })}
+            placeholder={ru.common.today}
+          />
+        </Field>
+      )}
       <div className="space-y-1.5">
         <div className="grid grid-cols-[minmax(0,1fr)_5.5rem] gap-2">
-          <Field label={ru.tasks.due}>
+          <Field label={draft.rrule ? ru.tasks.repeatUntil : ru.tasks.due}>
             <DateField
-              ariaLabel={ru.tasks.due}
+              ariaLabel={draft.rrule ? ru.tasks.repeatUntil : ru.tasks.due}
               value={draft.dueDate}
               onChange={(dueDate) => set(dueDate === '' ? { dueDate, dueTime: '' } : { dueDate })}
               placeholder={ru.tasks.noDate}
@@ -229,20 +271,12 @@ function TaskFields({ draft, set, projects, tagNames, blockInvalid = false, show
               ariaLabel={ru.tasks.dueTime}
               value={draft.dueTime}
               onChange={(dueTime) => set({ dueTime })}
-              disabled={draft.dueDate === ''}
+              disabled={draft.dueDate === '' && draft.rrule === ''}
             />
           </Field>
         </div>
-        <p className="text-xs text-muted-foreground">{ru.tasks.dueHint}</p>
+        <p className="text-xs text-muted-foreground">{draft.rrule ? ru.tasks.repeatUntilHint : ru.tasks.dueHint}</p>
       </div>
-      <Field label={ru.tasks.repeat}>
-        <SimpleSelect
-          aria-label={ru.tasks.repeat}
-          value={draft.rrule || RECURRENCE_NONE}
-          onValueChange={(value) => set({ rrule: value === RECURRENCE_NONE ? '' : value })}
-          options={REPEAT_OPTIONS}
-        />
-      </Field>
       <Field label={ru.tasks.estimate}>
         <NumberStepper
           ariaLabel={ru.tasks.estimate}
@@ -255,7 +289,27 @@ function TaskFields({ draft, set, projects, tagNames, blockInvalid = false, show
           className="w-36"
         />
       </Field>
-      <Field label={ru.tasks.timeBlock} hint={blockInvalid ? undefined : ru.tasks.timeBlockHint} error={blockInvalid ? ru.tasks.blockError : undefined}>
+      <Field
+        label={ru.tasks.timeBlock}
+        hint={
+          blockError !== null
+            ? undefined
+            : draft.rrule
+              ? ru.tasks.timeBlockRepeatHint
+              : draft.blockDate && draft.blockStart && draft.blockEnd
+                ? isOvernightBlock(draft)
+                  ? ru.tasks.timeBlockOvernightHint
+                  : ru.tasks.timeBlockHint
+                : ru.tasks.timeBlockHint
+        }
+        error={
+          blockError === 'incomplete'
+            ? ru.tasks.blockIncompleteError
+            : blockError === 'same'
+              ? ru.tasks.blockError
+              : undefined
+        }
+      >
         {draft.blockDate ? (
           <div className="space-y-2 rounded-lg border border-border p-2.5">
             <DateField
@@ -263,6 +317,7 @@ function TaskFields({ draft, set, projects, tagNames, blockInvalid = false, show
               value={draft.blockDate}
               onChange={(blockDate) => set({ blockDate })}
               clearable={false}
+              disabled={draft.rrule !== ''}
             />
             <div className="grid grid-cols-2 gap-2">
               <TimeField
@@ -270,18 +325,23 @@ function TaskFields({ draft, set, projects, tagNames, blockInvalid = false, show
                 value={draft.blockStart}
                 onChange={(blockStart) => set({ blockStart })}
                 clearable={false}
+                invalid={blockError !== null}
               />
               <TimeField
                 ariaLabel={ru.tasks.end}
                 value={draft.blockEnd}
                 onChange={(blockEnd) => set({ blockEnd })}
                 clearable={false}
-                invalid={blockInvalid}
+                invalid={blockError !== null}
               />
             </div>
           </div>
         ) : (
-          <Button variant="outline" size="sm" onClick={() => set(defaultBlock())}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => set(draft.rrule ? { ...defaultBlock(), blockDate: repeatStartOf(draft) } : defaultBlock())}
+          >
             <CalendarPlus size={15} />
             {ru.common.add}
           </Button>
@@ -315,7 +375,7 @@ function TaskFields({ draft, set, projects, tagNames, blockInvalid = false, show
   );
 }
 
-/** Карточка задачи: создание (кнопка «Создать») или редактирование с автосохранением. */
+/** Карточка задачи: создание (кнопка «Создать») или редактирование (сохранение по «Сохранить»). */
 export function TaskDialog({ open, onOpenChange, task, defaults }: TaskDialogProps) {
   if (task) return <EditTask key={task.id} open={open} onOpenChange={onOpenChange} task={task} />;
   return <CreateTask key={open ? 'new' : 'closed'} open={open} onOpenChange={onOpenChange} defaults={defaults} />;
@@ -327,7 +387,8 @@ function CreateTask({ open, onOpenChange, defaults }: { open: boolean; onOpenCha
   const create = useCreateTask(true);
   const [draft, setDraft] = useState<TaskDraft>(() => emptyDraft(defaults));
   const fieldErrors = create.error instanceof ApiError ? create.error.fieldErrors : {};
-  const blockInvalid = Boolean(draft.blockDate) && !validBlock(draft);
+  const blockError = timeBlockError(draft);
+  const blockInvalid = blockError !== null;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -339,6 +400,7 @@ function CreateTask({ open, onOpenChange, defaults }: { open: boolean; onOpenCha
       },
     });
   };
+  const error = create.error;
 
   return (
     <Dialog
@@ -388,9 +450,14 @@ function CreateTask({ open, onOpenChange, defaults }: { open: boolean; onOpenCha
           set={(patch) => setDraft((prev) => ({ ...prev, ...patch }))}
           projects={projects.data}
           tagNames={(tags.data ?? []).map((tag) => tag.name)}
-          blockInvalid={blockInvalid}
+          blockError={blockError}
         />
       </form>
+      {error !== null && (
+        <p role="alert" className="mt-2 text-sm text-destructive">
+          {errorMessage(error)}
+        </p>
+      )}
     </Dialog>
   );
 }
@@ -408,7 +475,7 @@ function EditTask({ open, onOpenChange, task }: { open: boolean; onOpenChange: (
   // Цель правки фиксируется при открытии: после создания исключения серия сдвигается на следующий повтор.
   const [series] = useState(() => Boolean(task.rrule && task.occurrenceDate));
   const [occurrenceDate] = useState(() => task.occurrenceDate ?? undefined);
-  const [scope, setScope] = useState<Scope>('one');
+  const [scope, setScope] = useState<Scope>('all');
 
   const current = detail.data?.task ?? task;
   // Подзадачи — в порядке создания: завершение не должно переставлять их в списке
@@ -421,8 +488,6 @@ function EditTask({ open, onOpenChange, task }: { open: boolean; onOpenChange: (
   const [titleSource, setTitleSource] = useState(textSource);
   const [titleDraft, setTitleDraft] = useState(task.title);
   const [descriptionDraft, setDescriptionDraft] = useState(task.description);
-  // Последние отправленные на сервер заголовок и описание — чтобы не слать один и тот же патч дважды
-  const [savedText, setSavedText] = useState(() => ({ title: task.title, description: task.description }));
 
   // Задача изменилась на сервере — черновик следует за ней (недозаполненный тайм-блок не теряется)
   if (draftSource !== source) {
@@ -435,51 +500,68 @@ function EditTask({ open, onOpenChange, task }: { open: boolean; onOpenChange: (
     setTitleSource(textSource);
     setTitleDraft(current.title);
     setDescriptionDraft(current.description);
-    setSavedText({ title: current.title, description: current.description });
   }
 
-  const save = (patch: TaskUpdateInput) => {
-    const scoped: TaskUpdateInput = !series
-      ? patch
-      : scope === 'all'
-        ? { ...patch, scope: 'all' }
-        : { ...patch, scope: 'one', occurrenceDate };
-    update.mutate({ id: current.id, patch: scoped });
+  // «Закрыть»/крестик/Esc отменяют несохранённые правки и возвращают форму к данным сервера
+  const cancel = () => {
+    const fresh = draftFromTask(current);
+    setDraft(fresh);
+    setTitleDraft(current.title);
+    setDescriptionDraft(current.description);
+    onOpenChange(false);
   };
 
-  const change = (patch: Partial<TaskDraft>) => {
-    const merged = { ...draft, ...patch };
-    setDraft(merged);
-    const server = patchFrom(merged, patch);
-    if (Object.keys(server).length > 0) save(server);
-  };
-
-  const commitTitle = () => {
-    const title = titleDraft.trim();
-    if (title === '') {
-      setTitleDraft(current.title);
-      return;
-    }
-    if (title === savedText.title) return;
-    setSavedText((prev) => ({ ...prev, title }));
-    save({ title });
-  };
-
-  const commitDescription = () => {
-    if (descriptionDraft === savedText.description) return;
-    setSavedText((prev) => ({ ...prev, description: descriptionDraft }));
-    save({ description: descriptionDraft });
-  };
-
-  // Кнопка «Сохранить»: досылает несохранённые заголовок и описание и закрывает окно
+  // «Сохранить»: отправляет изменённые поля и изменённые заголовок/описание и закрывает окно
   const saveAndClose = () => {
-    const title = titleDraft.trim();
+    const fresh = draftFromTask(current);
+    const changed: Partial<TaskDraft> = {};
+    if (titleDraft.trim() !== '' && titleDraft.trim() !== current.title) changed.title = titleDraft.trim();
+    if (descriptionDraft !== current.description) changed.description = descriptionDraft;
+    if (draft.projectId !== fresh.projectId) changed.projectId = draft.projectId;
+    if (draft.status !== fresh.status) changed.status = draft.status;
+    if (draft.priority !== fresh.priority) changed.priority = draft.priority;
+    if (draft.dueDate !== fresh.dueDate) changed.dueDate = draft.dueDate;
+    if (draft.dueTime !== fresh.dueTime) changed.dueTime = draft.dueTime;
+    if (draft.blockDate !== fresh.blockDate || draft.blockStart !== fresh.blockStart || draft.blockEnd !== fresh.blockEnd) {
+      if (!validBlock(draft)) return;
+      changed.blockDate = draft.blockDate;
+      changed.blockStart = draft.blockStart;
+      changed.blockEnd = draft.blockEnd;
+    }
+    if (draft.estimateMinutes !== fresh.estimateMinutes) changed.estimateMinutes = draft.estimateMinutes;
+    if (draft.rrule !== fresh.rrule) changed.rrule = draft.rrule;
+    if (draft.tags.join('\u0000') !== fresh.tags.join('\u0000')) changed.tags = draft.tags;
+    if (draft.inbox !== fresh.inbox) changed.inbox = draft.inbox === undefined ? (isAutoInbox(draft) ? undefined : false) : draft.inbox;
     const patch: TaskUpdateInput = {};
-    if (title !== '' && title !== savedText.title) patch.title = title;
-    if (descriptionDraft !== savedText.description) patch.description = descriptionDraft;
+    if ('title' in changed) patch.title = changed.title;
+    if ('description' in changed) patch.description = changed.description;
+    Object.assign(patch, patchFrom(draft, changed));
+    const wasRepeating = Boolean(current.rrule);
+    const nowRepeating = draft.rrule !== '';
+    if (wasRepeating && nowRepeating) {
+      // The date field of a recurring task is its end date (UNTIL), not the series start
+      delete patch.dueDate;
+      const nextRule = withUntil(draft.rrule, draft.dueDate || null);
+      if (nextRule !== current.rrule) patch.rrule = nextRule;
+      else delete patch.rrule;
+      const nextStart = repeatStartOf(draft);
+      if (draft.repeatStartTouched || nextStart !== (current.repeatStartDate ?? current.dueDate)) {
+        patch.dueDate = nextStart;
+      }
+    } else if (wasRepeating && !nowRepeating) {
+      patch.rrule = null;
+      patch.dueDate = draft.dueDate || null;
+    } else if (!wasRepeating && nowRepeating) {
+      patch.dueDate = repeatStartOf(draft);
+      patch.rrule = withUntil(draft.rrule, draft.dueDate || null);
+    }
     if (Object.keys(patch).length > 0) {
-      setSavedText((prev) => ({ ...prev, ...patch }));
-      save(patch);
+      const scoped: TaskUpdateInput = !series
+        ? patch
+        : scope === 'all' || 'rrule' in patch || (wasRepeating && 'dueDate' in patch)
+          ? { ...patch, scope: 'all' }
+          : { ...patch, scope: 'one', occurrenceDate };
+      update.mutate({ id: current.id, patch: scoped });
     }
     onOpenChange(false);
   };
@@ -501,7 +583,8 @@ function EditTask({ open, onOpenChange, task }: { open: boolean; onOpenChange: (
   };
 
   const doneSubtasks = subtasks.filter((subtask) => subtask.status === 'done').length;
-  const blockInvalid = Boolean(draft.blockDate) && !validBlock(draft);
+  const blockError = timeBlockError(draft);
+  const blockInvalid = blockError !== null;
   const error = update.error ?? remove.error ?? createSubtask.error;
 
   return (
@@ -509,7 +592,9 @@ function EditTask({ open, onOpenChange, task }: { open: boolean; onOpenChange: (
       <Dialog
         open={open}
         onOpenChange={(next) => {
-          if (!remove.isPending) onOpenChange(next);
+          if (remove.isPending) return;
+          if (next) onOpenChange(true);
+          else cancel();
         }}
         title={current.title || ru.tasks.newTask}
         hideTitle
@@ -524,10 +609,10 @@ function EditTask({ open, onOpenChange, task }: { open: boolean; onOpenChange: (
               <Trash2 size={16} />
               {series ? (scope === 'all' ? ru.tasks.deleteAll : ru.tasks.deleteThis) : ru.common.delete}
             </Button>
-            <Button variant="outline" onClick={() => onOpenChange(false)}>
+            <Button variant="outline" onClick={cancel}>
               {ru.common.close}
             </Button>
-            <Button onClick={saveAndClose}>{ru.common.save}</Button>
+            <Button onClick={saveAndClose} disabled={blockInvalid}>{ru.common.save}</Button>
           </>
         }
       >
@@ -557,7 +642,6 @@ function EditTask({ open, onOpenChange, task }: { open: boolean; onOpenChange: (
                 aria-label={ru.tasks.titlePlaceholder}
                 value={titleDraft}
                 onChange={(event) => setTitleDraft(event.target.value)}
-                onBlur={commitTitle}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') {
                     event.preventDefault();
@@ -573,7 +657,6 @@ function EditTask({ open, onOpenChange, task }: { open: boolean; onOpenChange: (
               rows={6}
               value={descriptionDraft}
               onChange={(event) => setDescriptionDraft(event.target.value)}
-              onBlur={commitDescription}
               placeholder={ru.tasks.descriptionPlaceholder}
             />
 
@@ -627,10 +710,10 @@ function EditTask({ open, onOpenChange, task }: { open: boolean; onOpenChange: (
 
           <TaskFields
             draft={draft}
-            set={change}
+            set={(patch) => setDraft((prev) => ({ ...prev, ...patch }))}
             projects={projects.data}
             tagNames={(tags.data ?? []).map((tag) => tag.name)}
-            blockInvalid={blockInvalid}
+            blockError={blockError}
             showStatus={current.status === 'todo' || current.status === 'doing'}
           />
         </div>

@@ -123,11 +123,12 @@ export function CalendarPage() {
   const list = events.data ?? [];
   const { blocks, due } = splitTasks(tasks.data ?? []);
   const isGrid = view === 'week' || view === 'fortnight' || view === 'day';
-  const marked = markedDays(list, due);
+  const marked = markedDays(list, due, blocks);
   const colorOf = (item: Parameters<typeof eventColor>[0]) => eventColor(item, lookup);
   const gridProps = {
     days: range.days,
     events: list,
+    blocks,
     due,
     weather: weather.data,
     colorOf,
@@ -254,7 +255,6 @@ export function CalendarPage() {
               {isGrid && (
                 <TimeGrid
                   {...gridProps}
-                  blocks={blocks}
                   onCreate={createFromSlot}
                   onMove={(event, start, end) => patchEvent(event, { startAt: start.toISOString(), endAt: end.toISOString(), allDay: false })}
                   onMoveAllDay={(event, day) => {

@@ -16,6 +16,8 @@ interface MonthViewProps {
   /** Шесть недель по семь дней */
   days: Date[];
   events: EventItem[];
+  /** Задачи с тайм-блоком — строки со временем */
+  blocks: Task[];
   /** Задачи со сроком — строки с чекбоксом */
   due: Task[];
   weather: WeatherData | undefined;
@@ -30,10 +32,11 @@ interface MonthViewProps {
 type CellItem =
   | { key: string; kind: 'all-day'; event: EventItem; color: string }
   | { key: string; kind: 'due'; task: Task }
+  | { key: string; kind: 'task-block'; task: Task; color: string }
   | { key: string; kind: 'timed'; event: EventItem; color: string };
 
-/** Вид «Месяц»: шесть недель; в каждой ячейке события, задачи со сроком и погода. */
-export function MonthView({ days, events, due, weather, colorOf, onOpenEvent, onOpenTask, onCreateDay, onDayClick }: MonthViewProps) {
+/** Вид «Месяц»: шесть недель; в каждой ячейке события, задачи со сроком и тайм-блоком и погода. */
+export function MonthView({ days, events, blocks, due, weather, colorOf, onOpenEvent, onOpenTask, onCreateDay, onDayClick }: MonthViewProps) {
   const todayDate = toLocalDate(new Date());
   const shownMonth = days[Math.floor(days.length / 2)]?.getMonth();
   const eventColor = (event: EventItem) => colorOf(event);
@@ -41,6 +44,10 @@ export function MonthView({ days, events, due, weather, colorOf, onOpenEvent, on
   const itemsOf = (key: string): CellItem[] => [
     ...events.filter((event) => !isGridEvent(event) && coversDay(event, key)).map((event): CellItem => ({ key: `a-${event.recurrenceId ?? event.id}`, kind: 'all-day', event, color: eventColor(event) })),
     ...due.filter((task) => task.dueDate === key).map((task): CellItem => ({ key: `t-${task.id}`, kind: 'due', task })),
+    ...blocks
+      .filter((task) => task.scheduledStart && toLocalDate(new Date(task.scheduledStart)) === key && task.dueDate !== key)
+      .sort((a, b) => a.scheduledStart!.localeCompare(b.scheduledStart!))
+      .map((task): CellItem => ({ key: `tb-${task.id}`, kind: 'task-block', task, color: colorOf({ kind: 'event', projectId: task.projectId }) })),
     ...events
       .filter((event) => isGridEvent(event) && toLocalDate(new Date(event.startAt)) === key)
       .sort(byStart)
@@ -108,6 +115,29 @@ export function MonthView({ days, events, due, weather, colorOf, onOpenEvent, on
                           className={cn('truncate text-left', item.task.status === 'done' && 'text-muted-foreground line-through')}
                         >
                           {item.task.title}
+                        </button>
+                      </div>
+                    );
+                  }
+                  if (item.kind === 'task-block') {
+                    return (
+                      <div
+                        key={item.key}
+                        className="flex items-center gap-1 rounded px-1 py-px text-xs hover:bg-muted"
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        <TaskCheckbox task={item.task} size={13} />
+                        <button
+                          type="button"
+                          onClick={() => onOpenTask(item.task)}
+                          className="flex min-w-0 items-center gap-1 text-left"
+                        >
+                          <span className="shrink-0 text-muted-foreground">
+                            {toLocalTime(new Date(item.task.scheduledStart!))}
+                          </span>
+                          <span className={cn('truncate', item.task.status === 'done' && 'text-muted-foreground line-through')}>
+                            {item.task.title}
+                          </span>
                         </button>
                       </div>
                     );

@@ -115,6 +115,7 @@ export function toTask(row: TaskRow, tags: Tag[], occurrenceDate: DateString | n
     deletedAt: row.deleted_at,
     tags,
     occurrenceDate,
+    repeatStartDate: row.rrule ? row.due_date : null,
   };
 }
 
@@ -195,11 +196,14 @@ function occurrenceTask(row: TaskRow, tags: Tag[], occ: Occurrence): Task {
     scheduledStart = start.toISOString();
     scheduledEnd = new Date(start.getTime() + duration).toISOString();
   }
-  return toTask(
-    { ...row, due_date: occ.date, scheduled_start: scheduledStart, scheduled_end: scheduledEnd },
-    tags,
-    occ.date,
-  );
+  return {
+    ...toTask(
+      { ...row, due_date: occ.date, scheduled_start: scheduledStart, scheduled_end: scheduledEnd },
+      tags,
+      occ.date,
+    ),
+    repeatStartDate: row.due_date,
+  };
 }
 
 function tagsFor(db: DB, ids: string[]): Map<string, Tag[]> {
@@ -333,6 +337,14 @@ export function updateTask(db: DB, id: string, patch: TaskUpdateInput): Task | n
         )
       : [row.scheduled_start, row.scheduled_end];
   const rrule = patch.rrule !== undefined ? normalizeRrule(patch.rrule, dueDate) : row.rrule;
+  // An explicit change of the series start date overrides previously deleted occurrences on/after it
+  if (row.rrule && rrule && patch.dueDate !== undefined) {
+    db.prepare(
+      `DELETE FROM tasks
+        WHERE parent_id = ? AND is_exception = 1 AND deleted_at IS NOT NULL
+          AND COALESCE(series_date, due_date) >= ?`,
+    ).run(id, dueDate ?? '');
+  }
   let inbox = patch.inbox ?? Boolean(row.inbox);
   if (patch.inbox === undefined && (patch.projectId || (patch.dueDate && dueDate) || scheduledStart)) {
     inbox = false;
@@ -474,9 +486,9 @@ export function listTasks(db: DB, filter: TaskFilter = {}): Task[] {
     where.push(
       `(t.rrule IS NOT NULL OR
         (t.due_date IS NOT NULL AND t.due_date >= ? AND t.due_date <= ?) OR
-        (t.scheduled_start IS NOT NULL AND t.scheduled_start >= ? AND t.scheduled_start <= ?))`,
+        (t.scheduled_start IS NOT NULL AND t.scheduled_start < ? AND COALESCE(t.scheduled_end, t.scheduled_start) > ?))`,
     );
-    args.push(filter.from!, filter.to!, fromStart, toEnd);
+    args.push(filter.from!, filter.to!, toEnd, fromStart);
   }
   const rows = db
     .prepare(`SELECT ${ROW_COLUMNS} FROM tasks t WHERE ${where.join(' AND ')} ORDER BY t.position, t.created_at`)

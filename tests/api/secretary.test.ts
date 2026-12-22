@@ -37,7 +37,7 @@ describe('/api/today', () => {
     await createTask({ title: 'Старая задача', dueDate: '2026-03-08' });
     await createTask({ title: 'Завтра', dueDate: '2026-03-11' });
     await createTask({ title: 'Во входящих' });
-    await app.request.post('/api/notes').send({ title: 'Закреплённая', body: 'Важно', pinned: true });
+    await app.request.post('/api/notes').send({ title: 'Закреплённая', body: 'Важно', pinned: true, inbox: false });
     const habit = (await app.request.post('/api/habits').send({ title: 'Читать' })).body;
 
     const res = await app.request.get('/api/today');
@@ -147,6 +147,7 @@ describe('/api/review', () => {
     await app.request.post(`/api/tasks/${design.id}/complete`);
     await createTask({ title: 'Вёрстка' });
     await createTask({ title: 'Просрочена', dueDate: '2026-03-09' });
+    await app.request.post('/api/notes').send({ title: 'Идея', body: '', inbox: true });
     await app.request.post('/api/events').send({ title: 'Созвон', kind: 'meeting', startAt: at(11, 10), endAt: at(11, 11, 30) });
     await app.request.post('/api/events').send({ title: 'Йога', startAt: at(11, 19), endAt: at(11, 20) });
     const habit = (await app.request.post('/api/habits').send({ title: 'Читать', weekDays: [1, 2, 3] })).body;
@@ -158,7 +159,8 @@ describe('/api/review', () => {
     expect(review.tasksCompletedPerDay).toEqual([0, 1, 0, 0, 0, 0, 0]);
     expect(review.tasksCreated).toBe(3);
     expect(review.tasksOverdueNow).toBe(1);
-    expect(review.inboxCount).toBe(1);
+    // Во входящих одна задача и одна заметка — обзор отдаёт их раздельно
+    expect([review.inboxCount, review.inboxTasks, review.inboxNotes]).toEqual([2, 1, 1]);
     // Полтора часа встреч; йога — не встреча
     expect(review.meetingMinutes).toBe(90);
     expect(review.pomodoroMinutes).toBe(25);

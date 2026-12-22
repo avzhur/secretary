@@ -48,6 +48,31 @@ describe('/api/projects', () => {
     expect((await get(`/api/projects/${created.body.id}`)).status).toBe(404);
     expect((await post('/api/projects', { title: '   ' })).status).toBe(400);
   });
+
+  it('меняет порядок проектов перетаскиванием, не перемешивая архив', async () => {
+    const titles = async (query: Record<string, string> = {}) =>
+      (await get('/api/projects', query)).body.map((p: Project) => p.title);
+
+    const a = (await post('/api/projects', { title: 'A' })).body as Project;
+    const b = (await post('/api/projects', { title: 'B' })).body as Project;
+    const c = (await post('/api/projects', { title: 'C' })).body as Project;
+    await post('/api/projects', { title: 'X', status: 'archived' });
+    await post('/api/projects', { title: 'Y', status: 'archived' });
+    expect(await titles()).toEqual(['A', 'B', 'C']);
+
+    expect((await post('/api/projects/reorder', { ids: [c.id, a.id, b.id] })).body).toEqual({ ok: true });
+    expect(await titles()).toEqual(['C', 'A', 'B']);
+    expect(await titles({ includeArchived: 'true' })).toEqual(['C', 'A', 'B', 'X', 'Y']);
+
+    const archived = (await get('/api/projects', { includeArchived: 'true' })).body.filter(
+      (p: Project) => p.status === 'archived',
+    ) as Project[];
+    expect((await post('/api/projects/reorder', { ids: [archived[1].id, archived[0].id] })).body).toEqual({ ok: true });
+    expect(await titles({ includeArchived: 'true' })).toEqual(['C', 'A', 'B', 'Y', 'X']);
+    expect(await titles()).toEqual(['C', 'A', 'B']);
+
+    expect((await post('/api/projects/reorder', {})).status).toBe(400);
+  });
 });
 
 describe('/api/notes', () => {

@@ -10,9 +10,11 @@ import {
   markedDays,
   moreLabel,
   periodTitle,
+  resolveCalendarView,
   shiftPeriod,
   snap,
   splitTasks,
+  isCalendarView,
   viewDays,
   viewRange,
   weekdayLabel,
@@ -81,6 +83,29 @@ const task = (patch: Partial<Task>): Task => ({
 
 const local = (date: Date): string =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+
+describe('выбор вида календаря', () => {
+  it('URL-параметр имеет приоритет, если он корректный', () => {
+    expect(resolveCalendarView('week', 'month')).toBe('week');
+    expect(resolveCalendarView('agenda', undefined)).toBe('agenda');
+  });
+
+  it('без параметра URL используется сохранённый выбор, а не месяц по умолчанию', () => {
+    expect(resolveCalendarView(null, 'week')).toBe('week');
+    expect(resolveCalendarView('', 'fortnight')).toBe('fortnight');
+    expect(resolveCalendarView(undefined, 'day')).toBe('day');
+  });
+
+  it('некорректные значения игнорируются, запасной вариант — месяц', () => {
+    expect(resolveCalendarView('year', 'week')).toBe('week');
+    expect(resolveCalendarView(null, 'year')).toBe('month');
+    expect(resolveCalendarView(null, null)).toBe('month');
+    expect(isCalendarView('agenda')).toBe(true);
+    expect(isCalendarView('month')).toBe(true);
+    expect(isCalendarView('year')).toBe(false);
+    expect(isCalendarView(null)).toBe(false);
+  });
+});
 
 describe('viewDays и viewRange', () => {
   it('день — одна дата, неделя — с понедельника по воскресенье', () => {

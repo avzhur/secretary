@@ -142,6 +142,7 @@ export const projectsApi = {
   get: (id: string): Promise<ProjectDetails> => api.get(`/projects/${id}`),
   create: (input: ProjectCreateInput): Promise<Project> => api.post('/projects', input),
   update: (id: string, patch: ProjectUpdateInput): Promise<Project> => api.patch(`/projects/${id}`, patch),
+  reorder: (ids: string[]): Promise<{ ok: true }> => api.post('/projects/reorder', { ids }),
   remove: (id: string): Promise<{ ok: true }> => api.delete(`/projects/${id}`),
   links: (id: string): Promise<LinkInfo[]> => api.get(`/projects/${id}/links`),
 };

@@ -14,6 +14,20 @@ export const CALENDAR_VIEWS: ReadonlyArray<{ value: CalendarView; label: string 
   { value: 'agenda', label: ru.calendar.viewAgenda },
 ];
 
+const CALENDAR_VIEW_VALUES: ReadonlySet<string> = new Set(CALENDAR_VIEWS.map((item) => item.value));
+
+/** Checks whether an arbitrary string is a known calendar view. */
+export function isCalendarView(value: string | null | undefined): value is CalendarView {
+  return value != null && CALENDAR_VIEW_VALUES.has(value);
+}
+
+/** URL view wins when valid; otherwise the last saved choice; fallback is month. */
+export function resolveCalendarView(param: string | null | undefined, saved: string | null | undefined): CalendarView {
+  if (isCalendarView(param)) return param;
+  if (isCalendarView(saved)) return saved;
+  return 'month';
+}
+
 /** Шаг сетки времени: перетаскивание, длительность и выделение округляются до 15 минут. */
 export const STEP_MINUTES = 15;
 const AGENDA_DAYS = 14;

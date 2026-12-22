@@ -156,6 +156,8 @@ export const useUpdateProject = (silent = false) =>
     silent,
   );
 
+export const useReorderProjects = () => useChange('project', projectsApi.reorder);
+
 export const useDeleteProject = () => useChange('project', projectsApi.remove);
 
 // --- События и встречи -------------------------------------------------------

@@ -9,7 +9,8 @@ import type { EventCreateInput } from '@shared/schemas';
 import type { EventItem, EventKind, EventParticipant } from '@shared/types';
 import { TagInput } from '@/components/common/TagInput';
 import { MeetingMinutesSection } from '@/components/events/MeetingMinutesSection';
-import { ChoiceChips, SimpleSelect } from '@/components/ui/forms';
+import { DateField, TimeField } from '@/components/ui/dateTime';
+import { ChoiceChips, SimpleSelect, Switch } from '@/components/ui/forms';
 import { ConfirmDialog, Dialog } from '@/components/ui/overlays';
 import { Button, Field, Input, Spinner, Textarea } from '@/components/ui/primitives';
 import { Segmented } from '@/components/ui/tabs';
@@ -93,11 +94,6 @@ interface EventDialogProps {
 function clock(minutes: number): string {
   const withinDay = ((minutes % 1440) + 1440) % 1440;
   return `${String(Math.floor(withinDay / 60)).padStart(2, '0')}:${String(withinDay % 60).padStart(2, '0')}`;
-}
-
-/** Значение поля «дата и время» (ГГГГ-ММ-ДДТЧЧ:ММ) → дата и время по отдельности. */
-function splitMoment(value: string): { date: string; time: string } {
-  return { date: value.slice(0, 10), time: value.slice(11, 16) };
 }
 
 function reminderLabel(minutes: number, allDay: boolean): string {
@@ -199,6 +195,19 @@ function toInput(draft: EventDraft): EventCreateInput {
   };
 }
 
+/** Правка начала: длительность сохраняется, конец сдвигается вместе с началом. */
+function withStart(draft: EventDraft, startDate: string, startTime: string): Partial<EventDraft> {
+  let endDate = draft.endDate;
+  let endTime = draft.endTime;
+  if (draft.startDate && draft.startTime && draft.endDate && draft.endTime && startDate && startTime) {
+    const duration = toMoment(draft.endDate, draft.endTime).getTime() - toMoment(draft.startDate, draft.startTime).getTime();
+    const end = new Date(toMoment(startDate, startTime).getTime() + duration);
+    endDate = toLocalDate(end);
+    endTime = toLocalTime(end);
+  }
+  return { startDate, startTime, endDate, endTime };
+}
+
 /** Конец строго позже начала; пока время не заполнено, ошибки нет */
 function timeOrderOk(draft: EventDraft): boolean {
   if (draft.allDay || draft.startTime === '' || draft.endTime === '') return true;
@@ -240,69 +249,72 @@ function EventFields({ draft, set, projects, tagNames, timedReminders, timeInval
           />
         </Field>
         <Segmented ariaLabel={ru.events.kind} value={draft.kind} onChange={(kind) => set({ kind })} options={KIND_OPTIONS} />
-        <label className="flex items-center gap-2 text-sm font-medium">
-          <input
-            type="checkbox"
+        <div className="flex items-center gap-2.5">
+          <Switch
+            id="event-allday"
             checked={draft.allDay}
-            onChange={(event) => set({ allDay: event.target.checked, reminders: defaultReminders(event.target.checked, timedReminders) })}
-            className="h-4 w-4 accent-primary"
+            onCheckedChange={(checked) => set({ allDay: checked, reminders: defaultReminders(checked, timedReminders) })}
           />
-          {ru.events.allDay}
-        </label>
+          <label htmlFor="event-allday" className="text-sm font-medium">
+            {ru.events.allDay}
+          </label>
+        </div>
         <div className="grid gap-3 sm:grid-cols-2">
           {draft.allDay ? (
             <Fragment key="allday">
               <Field label={ru.events.start}>
-                <Input
-                  aria-label={ru.events.date}
-                  type="date"
+                <DateField
+                  ariaLabel={ru.events.date}
                   value={draft.startDate}
-                  onChange={(event) => {
-                    const next = event.target.value;
-                    set({ startDate: next, endDate: next && draft.endDate < next ? next : draft.endDate });
-                  }}
+                  onChange={(startDate) =>
+                    set({ startDate, endDate: startDate && draft.endDate < startDate ? startDate : draft.endDate })
+                  }
+                  clearable={false}
                 />
               </Field>
               <Field label={ru.events.end}>
-                <Input aria-label={ru.events.date} type="date" value={draft.endDate} onChange={(event) => set({ endDate: event.target.value })} />
+                <DateField
+                  ariaLabel={ru.events.date}
+                  value={draft.endDate}
+                  onChange={(endDate) => set({ endDate })}
+                  clearable={false}
+                />
               </Field>
             </Fragment>
           ) : (
             <Fragment key="timed">
               <Field label={ru.events.start}>
-                <Input
-                  aria-label={ru.events.start}
-                  type="datetime-local"
-                  value={`${draft.startDate}T${draft.startTime || '00:00'}`}
-                  onChange={(event) => {
-                    // Пока поле заполнено не полностью, прежние значения остаются
-                    if (!event.target.value) return;
-                    const next = splitMoment(event.target.value);
-                    let endDate = draft.endDate;
-                    let endTime = draft.endTime;
-                    // Длительность сохраняется: конец сдвигается вместе с началом
-                    if (draft.startDate && draft.startTime && draft.endDate && draft.endTime) {
-                      const duration = toMoment(draft.endDate, draft.endTime).getTime() - toMoment(draft.startDate, draft.startTime).getTime();
-                      const end = new Date(toMoment(next.date, next.time).getTime() + duration);
-                      endDate = toLocalDate(end);
-                      endTime = toLocalTime(end);
-                    }
-                    set({ startDate: next.date, startTime: next.time, endDate, endTime });
-                  }}
-                />
+                <div className="grid grid-cols-[minmax(0,1fr)_5.5rem] gap-2">
+                  <DateField
+                    ariaLabel={ru.events.date}
+                    value={draft.startDate}
+                    onChange={(startDate) => set(withStart(draft, startDate, draft.startTime || '00:00'))}
+                    clearable={false}
+                  />
+                  <TimeField
+                    ariaLabel={ru.events.start}
+                    value={draft.startTime}
+                    onChange={(startTime) => set(withStart(draft, draft.startDate, startTime))}
+                    clearable={false}
+                  />
+                </div>
               </Field>
               <Field label={ru.events.end} error={timeInvalid ? ru.events.timeError : undefined}>
-                <Input
-                  aria-label={ru.events.end}
-                  type="datetime-local"
-                  value={`${draft.endDate || draft.startDate}T${draft.endTime || '00:00'}`}
-                  aria-invalid={timeInvalid || undefined}
-                  onChange={(event) => {
-                    if (!event.target.value) return;
-                    const next = splitMoment(event.target.value);
-                    set({ endDate: next.date, endTime: next.time });
-                  }}
-                />
+                <div className="grid grid-cols-[minmax(0,1fr)_5.5rem] gap-2">
+                  <DateField
+                    ariaLabel={ru.events.date}
+                    value={draft.endDate || draft.startDate}
+                    onChange={(endDate) => set({ endDate })}
+                    clearable={false}
+                  />
+                  <TimeField
+                    ariaLabel={ru.events.end}
+                    value={draft.endTime}
+                    invalid={timeInvalid}
+                    onChange={(endTime) => set({ endTime })}
+                    clearable={false}
+                  />
+                </div>
               </Field>
             </Fragment>
           )}

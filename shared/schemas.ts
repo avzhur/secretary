@@ -77,6 +77,8 @@ export const projectCreateSchema = z.object({
   deadline: dateString.nullable().optional(),
 });
 export const projectUpdateSchema = projectCreateSchema.partial();
+/** Новый порядок проектов в списке (сверху вниз). */
+export const reorderProjectsSchema = z.object({ ids: z.array(idString).min(1).max(1000) });
 export type ProjectCreateInput = z.infer<typeof projectCreateSchema>;
 export type ProjectUpdateInput = z.infer<typeof projectUpdateSchema>;
 

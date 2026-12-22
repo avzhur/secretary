@@ -8,7 +8,8 @@ import { RECURRENCE_NONE, RECURRENCE_PRESETS, describeRRule, toLocalDate, toLoca
 import type { TaskCreateInput, TaskUpdateInput } from '@shared/schemas';
 import type { Priority, Task, TaskStatus } from '@shared/types';
 import { TagInput } from '@/components/common/TagInput';
-import { SimpleSelect } from '@/components/ui/forms';
+import { DateField, NumberStepper, TimeField } from '@/components/ui/dateTime';
+import { SimpleSelect, Switch } from '@/components/ui/forms';
 import { ConfirmDialog, Dialog } from '@/components/ui/overlays';
 import { Button, Field, Input, Spinner, Textarea } from '@/components/ui/primitives';
 import { Segmented } from '@/components/ui/tabs';
@@ -216,10 +217,20 @@ function TaskFields({ draft, set, projects, tagNames, blockInvalid = false, show
       <div className="space-y-1.5">
         <div className="grid grid-cols-[minmax(0,1fr)_5.5rem] gap-2">
           <Field label={ru.tasks.due}>
-            <Input aria-label={ru.tasks.due} type="date" value={draft.dueDate} onChange={(event) => set({ dueDate: event.target.value })} />
+            <DateField
+              ariaLabel={ru.tasks.due}
+              value={draft.dueDate}
+              onChange={(dueDate) => set(dueDate === '' ? { dueDate, dueTime: '' } : { dueDate })}
+              placeholder={ru.tasks.noDate}
+            />
           </Field>
           <Field label={ru.tasks.dueTime}>
-            <Input aria-label={ru.tasks.dueTime} type="time" value={draft.dueTime} onChange={(event) => set({ dueTime: event.target.value })} />
+            <TimeField
+              ariaLabel={ru.tasks.dueTime}
+              value={draft.dueTime}
+              onChange={(dueTime) => set({ dueTime })}
+              disabled={draft.dueDate === ''}
+            />
           </Field>
         </div>
         <p className="text-xs text-muted-foreground">{ru.tasks.dueHint}</p>
@@ -233,42 +244,39 @@ function TaskFields({ draft, set, projects, tagNames, blockInvalid = false, show
         />
       </Field>
       <Field label={ru.tasks.estimate}>
-        <div className="flex items-center gap-2">
-          <Input
-            aria-label={ru.tasks.estimate}
-            type="number"
-            min={0}
-            max={1440}
-            value={draft.estimateMinutes}
-            onChange={(event) => set({ estimateMinutes: event.target.value })}
-            placeholder="30"
-            className="w-24"
-          />
-          <span className="text-xs text-muted-foreground">{ru.tasks.estimatePlaceholder}</span>
-        </div>
+        <NumberStepper
+          ariaLabel={ru.tasks.estimate}
+          value={draft.estimateMinutes}
+          onChange={(estimateMinutes) => set({ estimateMinutes })}
+          max={1440}
+          step={5}
+          suffix={ru.common.minutes}
+          placeholder="30"
+          className="w-36"
+        />
       </Field>
       <Field label={ru.tasks.timeBlock} hint={blockInvalid ? undefined : ru.tasks.timeBlockHint} error={blockInvalid ? ru.tasks.blockError : undefined}>
         {draft.blockDate ? (
           <div className="space-y-2 rounded-lg border border-border p-2.5">
-            <Input
-              aria-label={ru.events.date}
-              type="date"
+            <DateField
+              ariaLabel={ru.events.date}
               value={draft.blockDate}
-              onChange={(event) => set({ blockDate: event.target.value })}
+              onChange={(blockDate) => set({ blockDate })}
+              clearable={false}
             />
             <div className="grid grid-cols-2 gap-2">
-              <Input
-                aria-label={ru.tasks.start}
-                type="time"
+              <TimeField
+                ariaLabel={ru.tasks.start}
                 value={draft.blockStart}
-                onChange={(event) => set({ blockStart: event.target.value })}
+                onChange={(blockStart) => set({ blockStart })}
+                clearable={false}
               />
-              <Input
-                aria-label={ru.tasks.end}
-                type="time"
+              <TimeField
+                ariaLabel={ru.tasks.end}
                 value={draft.blockEnd}
-                onChange={(event) => set({ blockEnd: event.target.value })}
-                aria-invalid={blockInvalid || undefined}
+                onChange={(blockEnd) => set({ blockEnd })}
+                clearable={false}
+                invalid={blockInvalid}
               />
             </div>
           </div>
@@ -292,15 +300,17 @@ function TaskFields({ draft, set, projects, tagNames, blockInvalid = false, show
           placeholder={ru.tasks.tagsPlaceholder}
         />
       </Field>
-      <label className="flex items-center justify-between gap-3 text-sm font-medium">
-        <span>{ru.tasks.inbox}</span>
-        <input
-          type="checkbox"
+      <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface/60 px-3 py-2.5">
+        <div className="min-w-0">
+          <p className="text-sm font-medium">{ru.tasks.inbox}</p>
+          <p className="text-xs text-muted-foreground">{ru.tasks.inboxHint}</p>
+        </div>
+        <Switch
+          aria-label={ru.tasks.inbox}
           checked={draft.inbox ?? isAutoInbox(draft)}
-          onChange={(event) => set({ inbox: event.target.checked })}
-          className="h-4 w-4 accent-primary"
+          onCheckedChange={(checked) => set({ inbox: checked })}
         />
-      </label>
+      </div>
     </div>
   );
 }

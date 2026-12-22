@@ -8,7 +8,8 @@ import type { DraftKind, ParsedDraft } from '@shared/nlp';
 import { toLocalDate } from '@shared/recurrence';
 import type { QuickCreateInput } from '@shared/schemas';
 import type { Priority } from '@shared/types';
-import { Checkbox, SimpleSelect } from '@/components/ui/forms';
+import { DateField, TimeField } from '@/components/ui/dateTime';
+import { SimpleSelect, Switch } from '@/components/ui/forms';
 import { Dialog } from '@/components/ui/overlays';
 import { Badge, Button, Field, Input, Spinner, Textarea } from '@/components/ui/primitives';
 import { Segmented } from '@/components/ui/tabs';
@@ -282,31 +283,45 @@ function QuickAddBody({ open, onOpenChange }: { open: boolean; onOpenChange: (op
           {form.kind === 'event' && (
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label={ru.quickAdd.date} htmlFor="quick-add-date">
-                <Input
+                <DateField
                   id="quick-add-date"
-                  type="date"
+                  ariaLabel={ru.quickAdd.date}
                   value={form.date}
-                  onChange={(event) => patch({ date: event.target.value })}
+                  onChange={(date) => patch({ date })}
+                  clearable={false}
                 />
               </Field>
               <Field label={ru.quickAdd.time} htmlFor="quick-add-time">
-                <Input
+                <TimeField
                   id="quick-add-time"
-                  type="time"
+                  ariaLabel={ru.quickAdd.time}
                   value={form.time}
                   disabled={form.allDay}
-                  onChange={(event) => patch({ time: event.target.value })}
+                  onChange={(time) => patch({ time })}
+                  clearable={false}
                 />
               </Field>
               <div className="flex flex-wrap items-center gap-5 sm:col-span-2">
-                <label className="flex items-center gap-2 text-sm">
-                  <Checkbox checked={form.allDay} onCheckedChange={(checked) => patch({ allDay: checked === true })} />
-                  {ru.quickAdd.allDay}
-                </label>
-                <label className="flex items-center gap-2 text-sm">
-                  <Checkbox checked={form.meeting} onCheckedChange={(checked) => patch({ meeting: checked === true })} />
-                  {ru.quickAdd.meeting}
-                </label>
+                <div className="flex items-center gap-2.5">
+                  <Switch
+                    id="quick-add-allday"
+                    checked={form.allDay}
+                    onCheckedChange={(checked) => patch({ allDay: checked })}
+                  />
+                  <label htmlFor="quick-add-allday" className="text-sm">
+                    {ru.quickAdd.allDay}
+                  </label>
+                </div>
+                <div className="flex items-center gap-2.5">
+                  <Switch
+                    id="quick-add-meeting"
+                    checked={form.meeting}
+                    onCheckedChange={(checked) => patch({ meeting: checked })}
+                  />
+                  <label htmlFor="quick-add-meeting" className="text-sm">
+                    {ru.quickAdd.meeting}
+                  </label>
+                </div>
               </div>
             </div>
           )}
@@ -314,20 +329,21 @@ function QuickAddBody({ open, onOpenChange }: { open: boolean; onOpenChange: (op
           {form.kind === 'task' && (
             <div className="grid gap-4 sm:grid-cols-3">
               <Field label={ru.quickAdd.dueDate} htmlFor="quick-add-due-date">
-                <Input
+                <DateField
                   id="quick-add-due-date"
-                  type="date"
+                  ariaLabel={ru.quickAdd.dueDate}
                   value={form.dueDate}
-                  onChange={(event) => patch({ dueDate: event.target.value })}
+                  onChange={(dueDate) => patch(dueDate === '' ? { dueDate, dueTime: '' } : { dueDate })}
+                  placeholder={ru.tasks.noDate}
                 />
               </Field>
               <Field label={ru.quickAdd.dueTime} htmlFor="quick-add-due-time">
-                <Input
+                <TimeField
                   id="quick-add-due-time"
-                  type="time"
+                  ariaLabel={ru.quickAdd.dueTime}
                   value={form.dueTime}
                   disabled={!form.dueDate}
-                  onChange={(event) => patch({ dueTime: event.target.value })}
+                  onChange={(dueTime) => patch({ dueTime })}
                 />
               </Field>
               <Field label={ru.quickAdd.priority}>

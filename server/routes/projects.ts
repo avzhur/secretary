@@ -9,13 +9,14 @@ import {
   getProject,
   listProjectsDetailed,
   projectStats,
+  reorderProjects,
   restoreProject,
   softDeleteProject,
   updateProject,
 } from '../services/projects';
 import { todayLocal } from '../services/settings';
 import { listTasks } from '../services/tasks';
-import { projectCreateSchema, projectUpdateSchema } from '../../shared/schemas';
+import { projectCreateSchema, projectUpdateSchema, reorderProjectsSchema } from '../../shared/schemas';
 
 const router = Router();
 
@@ -24,6 +25,15 @@ const includeArchived = (req: Request): boolean => boolParam(req, 'includeArchiv
 router.get(
   '/projects',
   h((req, _res, ctx) => listProjectsDetailed(ctx.db, { includeArchived: includeArchived(req) })),
+);
+
+router.post(
+  '/projects/reorder',
+  h((req, _res, ctx) => {
+    reorderProjects(ctx.db, parseWith(reorderProjectsSchema, req.body).ids);
+    ctx.sse.changed('project');
+    return { ok: true };
+  }),
 );
 
 router.post(

@@ -54,23 +54,29 @@ interface Suggestion {
 }
 
 interface NoteEditorProps {
-  id: string;
+  id?: string;
+  /** Новая заметка: текст хранится локально до нажатия «Создать» */
+  draft?: boolean;
   /** Все заметки — для подсказок [[ссылок]] */
   allNotes: ReadonlyArray<Note>;
   onOpenNote: (id: string) => void;
+  onCreated?: (note: Note) => void;
+  onCancel?: () => void;
 }
 
 /** Редактор заметки: автосохранение, панель инструментов, подсказки [[ссылок]], обратные ссылки. */
-export function NoteEditor({ id, allNotes, onOpenNote }: NoteEditorProps) {
+export function NoteEditor({ id, draft = false, allNotes, onOpenNote, onCreated, onCancel }: NoteEditorProps) {
   const queryClient = useQueryClient();
-  const detail = useNote(id);
-  const links = useLinks({ type: 'note', id });
+  const activeId = draft ? undefined : id;
+  const detail = useNote(activeId);
+  const links = useLinks(activeId ? { type: 'note', id: activeId } : null);
   const projects = useProjects();
   const tags = useTags();
   const update = useUpdateNote(true);
   const remove = useDeleteNote();
   const unlink = useRemoveLink();
   const createNote = useCreateNote();
+  const submitDraft = useCreateNote(true);
 
   const editorRef = useRef<HTMLTextAreaElement>(null);
   const timer = useRef<number | undefined>(undefined);
@@ -95,14 +101,14 @@ export function NoteEditor({ id, allNotes, onOpenNote }: NoteEditorProps) {
     () => () => {
       window.clearTimeout(timer.current);
       const state = latest.current;
-      if (state.dirty) {
+      if (activeId && state.dirty) {
         notesApi
-          .update(id, { title: state.title, body: state.body })
+          .update(activeId, { title: state.title, body: state.body })
           .then(() => queryClient.invalidateQueries({ queryKey: ['notes'] }))
           .catch(() => undefined);
       }
     },
-    [id, queryClient],
+    [activeId, queryClient],
   );
 
   const note = detail.data?.note;
@@ -117,22 +123,34 @@ export function NoteEditor({ id, allNotes, onOpenNote }: NoteEditorProps) {
   const save = (nextTitle: string, nextBody: string) => {
     window.clearTimeout(timer.current);
     setDirty(false);
-    update.mutate({ id, patch: { title: nextTitle, body: nextBody } });
+    if (!activeId) return;
+    update.mutate({ id: activeId, patch: { title: nextTitle, body: nextBody } });
   };
 
   const edit = (nextTitle: string, nextBody: string) => {
     setTitle(nextTitle);
     setBody(nextBody);
+    if (draft) return;
     setDirty(true);
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => save(nextTitle, nextBody), SAVE_DELAY_MS);
   };
 
   const flush = () => {
-    if (dirty) save(title, body);
+    if (!draft && dirty) save(title, body);
   };
 
-  const patch = (value: NoteUpdateInput) => update.mutate({ id, patch: value });
+  const patch = (value: NoteUpdateInput) => {
+    if (!activeId) return;
+    update.mutate({ id: activeId, patch: value });
+  };
+
+  const saveDraft = () => {
+    submitDraft.mutate(
+      { title: title.trim(), body },
+      { onSuccess: (created) => onCreated?.(created) },
+    );
+  };
 
   const runTool = (tool: MarkdownTool) => {
     const textarea = editorRef.current;
@@ -160,7 +178,7 @@ export function NoteEditor({ id, allNotes, onOpenNote }: NoteEditorProps) {
 
   const needle = suggest ? suggest.query.trim().toLowerCase() : '';
   const matches = suggest
-    ? allNotes.filter((other) => other.id !== id && displayTitle(other).toLowerCase().includes(needle)).slice(0, 6)
+    ? allNotes.filter((other) => other.id !== activeId && displayTitle(other).toLowerCase().includes(needle)).slice(0, 6)
     : [];
 
   /** Вставляет [[Заголовок]] вместо начатой ссылки и ставит курсор после неё. */
@@ -207,41 +225,62 @@ export function NoteEditor({ id, allNotes, onOpenNote }: NoteEditorProps) {
   };
 
   const openByTitle = (target: string) => {
-    const found = allNotes.find((other) => other.id !== id && displayTitle(other).toLowerCase() === target.toLowerCase());
+    const found = allNotes.find((other) => other.id !== activeId && displayTitle(other).toLowerCase() === target.toLowerCase());
     if (found) onOpenNote(found.id);
     else setMissing(target);
   };
 
-  if (detail.isPending) return <Spinner className="m-8" />;
-  if (detail.isError || !note) {
+  if (!draft && detail.isPending) return <Spinner className="m-8" />;
+  if (!draft && (detail.isError || !note)) {
     return <ErrorState message={errorMessage(detail.error)} onRetry={() => void detail.refetch()} className="m-8" />;
   }
 
-  const backlinks = detail.data.backlinks;
-  const error = update.error ?? remove.error ?? createNote.error;
+  const backlinks = detail.data?.backlinks ?? [];
+  const error = update.error ?? remove.error ?? createNote.error ?? submitDraft.error;
   const showEditor = mode !== 'view';
   const showPreview = mode !== 'edit';
+  const canCreate = title.trim() !== '' || body.trim() !== '';
 
   return (
     <div className="flex min-w-0 flex-col rounded-xl border border-border bg-surface/40">
       <header className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2">
         <span className="flex min-w-28 flex-1 items-center gap-2 text-xs text-muted-foreground">
-          {dirty && <Spinner className="h-3.5 w-3.5" />}
-          {dirty ? ru.notes.saving : formatDateTime(note.updatedAt)}
+          {draft ? (
+            ru.notes.newNote
+          ) : (
+            <>
+              {dirty && <Spinner className="h-3.5 w-3.5" />}
+              {dirty ? ru.notes.saving : note ? formatDateTime(note.updatedAt) : ''}
+            </>
+          )}
         </span>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={note.pinned ? ru.notes.unpin : ru.notes.pin}
-          aria-pressed={note.pinned}
-          onClick={() => patch({ pinned: !note.pinned })}
-        >
-          <Pin size={16} className={note.pinned ? 'text-primary' : undefined} />
-        </Button>
+        {!draft && note && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={note.pinned ? ru.notes.unpin : ru.notes.pin}
+            aria-pressed={note.pinned}
+            onClick={() => patch({ pinned: !note.pinned })}
+          >
+            <Pin size={16} className={note.pinned ? 'text-primary' : undefined} />
+          </Button>
+        )}
         <Segmented ariaLabel={ru.notes.modeLabel} value={mode} onChange={setMode} options={MODES} />
-        <Button variant="ghost" size="icon-sm" aria-label={ru.common.delete} className="text-destructive hover:text-destructive" onClick={() => setConfirmDelete(true)}>
-          <Trash2 size={16} />
-        </Button>
+        {draft ? (
+          <>
+            <Button variant="outline" size="sm" onClick={onCancel} disabled={submitDraft.isPending}>
+              {ru.common.cancel}
+            </Button>
+            <Button size="sm" onClick={saveDraft} disabled={submitDraft.isPending || !canCreate}>
+              {submitDraft.isPending && <Spinner className="h-3.5 w-3.5" />}
+              {ru.common.create}
+            </Button>
+          </>
+        ) : (
+          <Button variant="ghost" size="icon-sm" aria-label={ru.common.delete} className="text-destructive hover:text-destructive" onClick={() => setConfirmDelete(true)}>
+            <Trash2 size={16} />
+          </Button>
+        )}
       </header>
 
       <div className="space-y-3 px-4 pt-3">
@@ -255,31 +294,33 @@ export function NoteEditor({ id, allNotes, onOpenNote }: NoteEditorProps) {
               editorRef.current?.focus();
             }
           }}
-          placeholder={displayTitle(note)}
+          placeholder={note ? displayTitle(note) : ru.notes.titlePlaceholder}
           aria-label={ru.notes.titlePlaceholder}
           maxLength={300}
           className="w-full bg-transparent text-xl font-semibold outline-none placeholder:text-muted-foreground"
         />
-        <div className="flex flex-wrap items-center gap-2">
-          <SimpleSelect
-            aria-label={ru.events.project}
-            value={note.projectId ?? NO_PROJECT}
-            onValueChange={(value) => patch({ projectId: value === NO_PROJECT ? null : value })}
-            options={[
-              { value: NO_PROJECT, label: ru.events.noProject },
-              ...(projects.data ?? []).map((project) => ({ value: project.id, label: project.title })),
-            ]}
-            className="w-48"
-          />
-          <div className="min-w-48 flex-1">
-            <TagInput
-              value={note.tags.map((tag) => tag.name)}
-              onChange={(names) => patch({ tags: names })}
-              suggestions={(tags.data ?? []).map((tag) => tag.name)}
-              placeholder={ru.tasks.tagsPlaceholder}
+        {!draft && note && (
+          <div className="flex flex-wrap items-center gap-2">
+            <SimpleSelect
+              aria-label={ru.events.project}
+              value={note.projectId ?? NO_PROJECT}
+              onValueChange={(value) => patch({ projectId: value === NO_PROJECT ? null : value })}
+              options={[
+                { value: NO_PROJECT, label: ru.events.noProject },
+                ...(projects.data ?? []).map((project) => ({ value: project.id, label: project.title })),
+              ]}
+              className="w-48"
             />
+            <div className="min-w-48 flex-1">
+              <TagInput
+                value={note.tags.map((tag) => tag.name)}
+                onChange={(names) => patch({ tags: names })}
+                suggestions={(tags.data ?? []).map((tag) => tag.name)}
+                placeholder={ru.tasks.tagsPlaceholder}
+              />
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {showEditor && (
@@ -373,52 +414,54 @@ export function NoteEditor({ id, allNotes, onOpenNote }: NoteEditorProps) {
         )}
       </div>
 
-      <footer className="grid gap-4 border-t border-border px-4 py-3 sm:grid-cols-2">
-        <section aria-label={ru.notes.backlinks}>
-          <h2 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">{ru.notes.backlinks}</h2>
-          {backlinks.length === 0 ? (
-            <p className="text-xs text-muted-foreground">{ru.notes.backlinksEmpty}</p>
-          ) : (
-            <ul className="space-y-0.5">
-              {backlinks.map((other) => (
-                <li key={other.id}>
-                  <button
-                    type="button"
-                    onClick={() => onOpenNote(other.id)}
-                    className="block w-full truncate rounded-md px-2 py-1 text-left text-sm hover:bg-muted"
-                    title={noteSnippet(other, 100)}
-                  >
-                    {displayTitle(other)}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-        <section aria-label={ru.notes.links}>
-          <h2 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">{ru.notes.links}</h2>
-          {links.data && links.data.length > 0 ? (
-            <ul className="flex flex-wrap gap-1.5">
-              {links.data.map((link) => (
-                <li key={`${link.type}-${link.id}`} className="inline-flex items-center gap-1 rounded-md border border-border py-0.5 pl-2 pr-1 text-xs">
-                  <span className="text-muted-foreground">{LINK_TYPE_LABEL[link.type]}</span>
-                  <span className="max-w-48 truncate">{link.title}</span>
-                  <button
-                    type="button"
-                    aria-label={`${ru.notes.deleteLink}: ${link.title}`}
-                    onClick={() => unlink.mutate([{ type: 'note', id }, { type: link.type, id: link.id }])}
-                    className="rounded p-0.5 text-muted-foreground hover:text-destructive"
-                  >
-                    <X size={12} />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-xs text-muted-foreground">{ru.notes.linksEmpty}</p>
-          )}
-        </section>
-      </footer>
+      {!draft && note && (
+        <footer className="grid gap-4 border-t border-border px-4 py-3 sm:grid-cols-2">
+          <section aria-label={ru.notes.backlinks}>
+            <h2 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">{ru.notes.backlinks}</h2>
+            {backlinks.length === 0 ? (
+              <p className="text-xs text-muted-foreground">{ru.notes.backlinksEmpty}</p>
+            ) : (
+              <ul className="space-y-0.5">
+                {backlinks.map((other) => (
+                  <li key={other.id}>
+                    <button
+                      type="button"
+                      onClick={() => onOpenNote(other.id)}
+                      className="block w-full truncate rounded-md px-2 py-1 text-left text-sm hover:bg-muted"
+                      title={noteSnippet(other, 100)}
+                    >
+                      {displayTitle(other)}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+          <section aria-label={ru.notes.links}>
+            <h2 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">{ru.notes.links}</h2>
+            {links.data && links.data.length > 0 ? (
+              <ul className="flex flex-wrap gap-1.5">
+                {links.data.map((link) => (
+                  <li key={`${link.type}-${link.id}`} className="inline-flex items-center gap-1 rounded-md border border-border py-0.5 pl-2 pr-1 text-xs">
+                    <span className="text-muted-foreground">{LINK_TYPE_LABEL[link.type]}</span>
+                    <span className="max-w-48 truncate">{link.title}</span>
+                    <button
+                      type="button"
+                      aria-label={`${ru.notes.deleteLink}: ${link.title}`}
+                      onClick={() => activeId && unlink.mutate([{ type: 'note', id: activeId }, { type: link.type, id: link.id }])}
+                      className="rounded p-0.5 text-muted-foreground hover:text-destructive"
+                    >
+                      <X size={12} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs text-muted-foreground">{ru.notes.linksEmpty}</p>
+            )}
+          </section>
+        </footer>
+      )}
 
       {error !== null && (
         <p role="alert" className="px-4 pb-3 text-sm text-destructive">
@@ -426,23 +469,26 @@ export function NoteEditor({ id, allNotes, onOpenNote }: NoteEditorProps) {
         </p>
       )}
 
-      <ConfirmDialog
-        open={confirmDelete}
-        onOpenChange={setConfirmDelete}
-        title={ru.notes.deleteConfirm}
-        confirmLabel={ru.common.delete}
-        danger
-        pending={remove.isPending}
-        onConfirm={() =>
-          remove.mutate(id, {
-            onSuccess: () => {
-              setConfirmDelete(false);
-              window.clearTimeout(timer.current);
-              onOpenNote('');
-            },
-          })
-        }
-      />
+      {!draft && (
+        <ConfirmDialog
+          open={confirmDelete}
+          onOpenChange={setConfirmDelete}
+          title={ru.notes.deleteConfirm}
+          confirmLabel={ru.common.delete}
+          danger
+          pending={remove.isPending}
+          onConfirm={() =>
+            activeId &&
+            remove.mutate(activeId, {
+              onSuccess: () => {
+                setConfirmDelete(false);
+                window.clearTimeout(timer.current);
+                onOpenNote('');
+              },
+            })
+          }
+        />
+      )}
       <ConfirmDialog
         open={missing !== null}
         onOpenChange={(open) => {

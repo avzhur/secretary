@@ -1,4 +1,4 @@
-import { Archive } from 'lucide-react';
+import { Archive, GripVertical } from 'lucide-react';
 import { PROJECT_COLOR_HEX } from '@shared/constants';
 import type { ProjectWithStats } from '@/lib/endpoints';
 import { daysUntil } from '@/lib/dates';
@@ -39,6 +39,11 @@ export function ProjectCard({ project, onOpen }: ProjectCardProps) {
             <span className="mt-1 line-clamp-2 block text-sm text-muted-foreground">{project.description}</span>
           )}
         </span>
+        <GripVertical
+          size={14}
+          aria-hidden="true"
+          className="mt-1 shrink-0 text-muted-foreground/40 transition-colors group-hover:text-muted-foreground"
+        />
       </span>
       <span className="mt-auto block pt-4">
         <span className="flex items-center justify-between gap-3 text-xs text-muted-foreground">

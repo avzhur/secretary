@@ -9,6 +9,7 @@ import type { GeoPlace } from '@shared/types';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { CityPicker } from '@/components/weather/CityPicker';
 import { WorkHoursFields } from '@/components/WorkHoursFields';
+import { NumberStepper, TimeField } from '@/components/ui/dateTime';
 import { ChoiceChips, SimpleSelect, Switch } from '@/components/ui/forms';
 import { ConfirmDialog } from '@/components/ui/overlays';
 import { Badge, Button, Field, Input, Spinner, Textarea } from '@/components/ui/primitives';
@@ -517,12 +518,12 @@ function TelegramSection({ settings }: { settings: SettingsView }) {
             </label>
           </div>
           <Field label={ru.settings.briefingTime} htmlFor="settings-briefing-time">
-            <Input
+            <TimeField
               id="settings-briefing-time"
-              type="time"
+              ariaLabel={ru.settings.briefingTime}
               value={briefingTime}
-              onChange={(event) => setBriefingTime(event.target.value)}
-              className="h-9"
+              onChange={setBriefingTime}
+              clearable={false}
             />
           </Field>
           <div className="flex items-center gap-3">
@@ -721,16 +722,17 @@ function LlmSection({ settings }: { settings: SettingsView }) {
         </Field>
 
         <Field label={ru.settings.llmTemperature} htmlFor="settings-llm-temperature" hint={ru.settings.llmTemperatureHint}>
-          <Input
+          <NumberStepper
             id="settings-llm-temperature"
-            type="number"
+            ariaLabel={ru.settings.llmTemperature}
+            value={temperature}
+            onChange={setTemperature}
             min={0}
             max={2}
             step={0.1}
-            value={temperature}
-            onChange={(event) => setTemperature(event.target.value)}
-            className="w-28"
-            aria-invalid={tempInvalid || undefined}
+            decimal
+            invalid={tempInvalid}
+            className="w-32"
           />
         </Field>
       </form>

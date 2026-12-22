@@ -11,14 +11,18 @@ interface MiniCalendarProps {
   /** Выбранная дата; когда основная навигация уходит в другой месяц, мини-календарь следует за ней */
   anchor: Date;
   /** Дни, на которые что-то запланировано */
-  marked: ReadonlySet<DateString>;
+  marked?: ReadonlySet<DateString>;
   onPick: (date: Date) => void;
+  /** Без собственной рамки и фона — когда календарь встроен во всплывающую панель */
+  bare?: boolean;
 }
 
 const monthStart = (date: Date) => new Date(date.getFullYear(), date.getMonth(), 1, 12);
 
+const NO_MARKS: ReadonlySet<DateString> = new Set();
+
 /** Месяц в боковой панели: быстрый переход к дате, точки у занятых дней. */
-export function MiniCalendar({ anchor, marked, onPick }: MiniCalendarProps) {
+export function MiniCalendar({ anchor, marked = NO_MARKS, onPick, bare = false }: MiniCalendarProps) {
   const monthKey = `${anchor.getFullYear()}-${anchor.getMonth()}`;
   const [shownFor, setShownFor] = useState(monthKey);
   const [month, setMonth] = useState(() => monthStart(anchor));
@@ -34,7 +38,7 @@ export function MiniCalendar({ anchor, marked, onPick }: MiniCalendarProps) {
   const arrow = 'rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground';
 
   return (
-    <div className="rounded-xl border border-border bg-surface/60 p-3">
+    <div className={cn(bare ? 'p-1' : 'rounded-xl border border-border bg-surface/60 p-3')}>
       <div className="mb-2 flex items-center justify-between">
         <button
           type="button"

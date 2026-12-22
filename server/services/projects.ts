@@ -1,4 +1,4 @@
-import type { DB } from '../db';
+import { tx, type DB } from '../db';
 import { badRequest } from '../lib/http';
 import { DEFAULT_PROJECT_COLOR, PROJECT_COLOR_HEX } from '../../shared/constants';
 import type { Project, ProjectStatus } from '../../shared/types';
@@ -109,6 +109,26 @@ export function updateProject(db: DB, id: string, patch: ProjectUpdateInput): Pr
     id,
   );
   return getProject(db, id);
+}
+
+/**
+ * Меняет порядок проектов по списку id (сверху вниз). Переданные проекты занимают свои же
+ * места в общей очереди, поэтому порядок архивных и активных не перемешивается.
+ */
+export function reorderProjects(db: DB, ids: string[]): void {
+  tx(db, () => {
+    const rows = db
+      .prepare('SELECT id FROM projects WHERE deleted_at IS NULL ORDER BY position, created_at')
+      .all() as Array<{ id: string }>;
+    const known = new Set(rows.map((row) => row.id));
+    const ordered = [...new Set(ids)].filter((id) => known.has(id));
+    const moved = new Set(ordered);
+    let next = 0;
+    const order = rows.map((row) => (moved.has(row.id) ? ordered[next++] : row.id));
+    const now = new Date().toISOString();
+    const update = db.prepare('UPDATE projects SET position = ?, updated_at = ? WHERE id = ?');
+    order.forEach((id, index) => update.run((index + 1) * 10, now, id));
+  });
 }
 
 export function softDeleteProject(db: DB, id: string): boolean {

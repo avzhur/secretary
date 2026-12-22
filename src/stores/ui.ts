@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import type { CalendarView } from '@/lib/calendar';
 
 export type Theme = 'light' | 'dark' | 'system';
 
@@ -7,6 +8,8 @@ interface UiState {
   theme: Theme;
   /** Боковая панель свёрнута до иконок */
   sidebarCollapsed: boolean;
+  /** Последний выбранный вид календаря */
+  calendarView: CalendarView;
   /** Боковая панель открыта на узком экране */
   sidebarOpen: boolean;
   quickAddOpen: boolean;
@@ -15,6 +18,7 @@ interface UiState {
   assistantOpen: boolean;
   setTheme: (theme: Theme) => void;
   toggleSidebar: () => void;
+  setCalendarView: (view: CalendarView) => void;
   setSidebarOpen: (open: boolean) => void;
   set: (patch: Partial<UiState>) => void;
 }
@@ -36,6 +40,7 @@ export const useUiStore = create<UiState>()(
     (set) => ({
       theme: 'system',
       sidebarCollapsed: false,
+      calendarView: 'month',
       sidebarOpen: false,
       quickAddOpen: false,
       paletteOpen: false,
@@ -43,13 +48,14 @@ export const useUiStore = create<UiState>()(
       assistantOpen: false,
       setTheme: (theme) => set({ theme }),
       toggleSidebar: () => set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
+      setCalendarView: (calendarView) => set({ calendarView }),
       setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
       set: (patch) => set(patch),
     }),
     {
       name: THEME_STORAGE_KEY,
       // Открытые панели и меню не восстанавливаются после перезагрузки
-      partialize: (state) => ({ theme: state.theme, sidebarCollapsed: state.sidebarCollapsed }),
+      partialize: (state) => ({ theme: state.theme, sidebarCollapsed: state.sidebarCollapsed, calendarView: state.calendarView }),
     },
   ),
 );

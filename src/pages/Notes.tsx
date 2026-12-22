@@ -1,4 +1,3 @@
-import { useEffect, useRef } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { NotebookPen, Pin, Plus, Search } from 'lucide-react';
 import { NoteEditor } from '@/components/notes/NoteEditor';
@@ -7,7 +6,7 @@ import { Segmented } from '@/components/ui/tabs';
 import type { NoteFilter } from '@/lib/endpoints';
 import { displayTitle, noteSnippet } from '@/lib/notes';
 import { errorMessage } from '@/lib/notify';
-import { useCreateNote, useNotes } from '@/lib/queries';
+import { useNotes } from '@/lib/queries';
 import { ru, formatTemplate } from '@/i18n/ru';
 import { cn } from '@/lib/cn';
 
@@ -24,7 +23,8 @@ export function NotesPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const create = useCreateNote();
+  // Черновик новой заметки открывается параметром new=1 — и кнопкой, и командой палитры
+  const draft = params.get('new') === '1';
 
   const search = params.get('q') ?? '';
   const filterParam = params.get('filter');
@@ -46,40 +46,30 @@ export function NotesPage() {
     setParams(next, { replace: true });
   };
 
-  const openNote = (next: string) => void navigate(next === '' ? '/notes' : `/notes/${next}`);
-
-  const createNote = () => {
-    create.mutate({ title: '', body: '' }, { onSuccess: (note) => openNote(note.id) });
+  const setDraft = (open: boolean) => {
+    const next = new URLSearchParams(params);
+    if (open) next.set('new', '1');
+    else next.delete('new');
+    setParams(next, { replace: true });
   };
 
-  // Команда палитры «Новая заметка»: /notes?new=1 создаёт пустую заметку и открывает её
-  const newStarted = useRef(false);
-  useEffect(() => {
-    if (params.get('new') !== '1') {
-      newStarted.current = false;
+  const openNote = (next: string) => void navigate(next === '' ? '/notes' : `/notes/${next}`);
+
+  const startDraft = () => {
+    if (id) {
+      const next = new URLSearchParams(params);
+      next.set('new', '1');
+      void navigate(`/notes?${next.toString()}`);
       return;
     }
-    if (newStarted.current) return;
-    newStarted.current = true;
-    const next = new URLSearchParams(params);
-    next.delete('new');
-    setParams(next, { replace: true });
-    create.mutate(
-      { title: '', body: '' },
-      {
-        onSuccess: (note) => void navigate(`/notes/${note.id}`),
-        onError: () => {
-          newStarted.current = false;
-        },
-      },
-    );
-  }, [create, navigate, params, setParams]);
+    setDraft(true);
+  };
 
   return (
     <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,290px)_minmax(0,1fr)]">
       <aside className="space-y-3 lg:sticky lg:top-0">
         <h1 className="text-xl font-semibold tracking-tight">{ru.notes.title}</h1>
-        <Button className="w-full" onClick={createNote} disabled={create.isPending}>
+        <Button className="w-full" onClick={startDraft}>
           <Plus size={16} />
           {ru.notes.newNote}
         </Button>
@@ -141,17 +131,21 @@ export function NotesPage() {
       <section className="min-w-0">
         {id ? (
           <NoteEditor key={id} id={id} allNotes={index.data ?? []} onOpenNote={openNote} />
+        ) : draft ? (
+          <NoteEditor
+            key="new"
+            draft
+            allNotes={index.data ?? []}
+            onOpenNote={openNote}
+            onCreated={(note) => openNote(note.id)}
+            onCancel={() => setDraft(false)}
+          />
         ) : (
           <EmptyState
             icon={<NotebookPen />}
             title={ru.notes.title}
             hint={formatTemplate(ru.notes.emptyHint, { shortcut: ru.notes.shortcut })}
             className="min-h-72"
-            action={
-              <Button onClick={createNote} disabled={create.isPending}>
-                {ru.notes.newNote}
-              </Button>
-            }
           />
         )}
       </section>

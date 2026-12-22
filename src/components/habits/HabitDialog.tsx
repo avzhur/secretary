@@ -3,6 +3,8 @@ import type { FormEvent } from 'react';
 import { toast } from 'sonner';
 import type { HabitCreateInput } from '@shared/schemas';
 import type { HabitWithChecks } from '@shared/types';
+import { EmojiPickerButton, EmojiPickerPanel } from '@/components/common/EmojiPicker';
+import { NumberStepper } from '@/components/ui/dateTime';
 import { ChoiceChips } from '@/components/ui/forms';
 import { Dialog } from '@/components/ui/overlays';
 import { Button, Field, Input, Spinner } from '@/components/ui/primitives';
@@ -26,6 +28,7 @@ export function HabitDialog({ open, onOpenChange, habit }: HabitDialogProps) {
   const update = useUpdateHabit(true);
   const [title, setTitle] = useState(habit?.title ?? '');
   const [emoji, setEmoji] = useState(habit?.emoji ?? '');
+  const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
   const [weekDays, setWeekDays] = useState<number[]>(habit?.weekDays ?? [1, 2, 3, 4, 5, 6, 7]);
   const [target, setTarget] = useState(habit?.targetPerWeek ? String(habit.targetPerWeek) : '');
 
@@ -85,17 +88,20 @@ export function HabitDialog({ open, onOpenChange, habit }: HabitDialogProps) {
       }
     >
       <form id="habit-form" onSubmit={submit} className="space-y-4">
-        <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-3">
-          <Field label={ru.habits.emoji} error={fieldErrors.emoji}>
-            <Input
-              aria-label={ru.habits.emoji}
-              value={emoji}
-              onChange={(event) => setEmoji(truncateGraphemes(event.target.value, 8))}
-              placeholder={ru.habits.emojiPlaceholder}
-              className="text-center text-xl leading-none placeholder:opacity-100"
-            />
+        <div className="flex items-start gap-3">
+          <Field label={ru.habits.emoji} error={fieldErrors.emoji} className="w-28 shrink-0">
+            <div className="flex gap-1.5">
+              <Input
+                aria-label={ru.habits.emoji}
+                value={emoji}
+                onChange={(event) => setEmoji(truncateGraphemes(event.target.value, 8))}
+                placeholder={ru.habits.emojiPlaceholder}
+                className="min-w-0 flex-1 px-2 text-center text-xl leading-none placeholder:opacity-100"
+              />
+              <EmojiPickerButton open={emojiPickerOpen} onToggle={() => setEmojiPickerOpen((open) => !open)} />
+            </div>
           </Field>
-          <Field label={ru.habits.name} error={titleError}>
+          <Field label={ru.habits.name} error={titleError} className="min-w-0 flex-1">
             <Input
               autoFocus
               aria-label={ru.habits.name}
@@ -106,6 +112,9 @@ export function HabitDialog({ open, onOpenChange, habit }: HabitDialogProps) {
             />
           </Field>
         </div>
+        {emojiPickerOpen && (
+          <EmojiPickerPanel value={emoji} onSelect={setEmoji} onClose={() => setEmojiPickerOpen(false)} />
+        )}
         <Field label={ru.habits.weekDays} hint={weekDaysError ? undefined : ru.habits.weekDaysHint} error={weekDaysError}>
           <ChoiceChips
             ariaLabel={ru.habits.weekDays}
@@ -116,15 +125,14 @@ export function HabitDialog({ open, onOpenChange, habit }: HabitDialogProps) {
           />
         </Field>
         <Field label={ru.habits.target} hint={ru.habits.targetHint} error={fieldErrors.targetPerWeek}>
-          <Input
-            aria-label={ru.habits.target}
-            type="number"
+          <NumberStepper
+            ariaLabel={ru.habits.target}
+            value={target}
+            onChange={setTarget}
             min={1}
             max={7}
-            value={target}
-            onChange={(event) => setTarget(event.target.value)}
             placeholder={ru.habits.targetPlaceholder}
-            className="w-28"
+            className="w-32"
           />
         </Field>
         {error && !fieldErrors.title && !fieldErrors.weekDays && !fieldErrors.targetPerWeek && (

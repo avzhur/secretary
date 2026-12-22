@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { DEFAULT_PROJECT_COLOR, PROJECT_COLORS, PROJECT_STATUSES } from '@shared/constants';
 import type { ProjectCreateInput } from '@shared/schemas';
 import type { Project, ProjectStatus } from '@shared/types';
+import { DateField } from '@/components/ui/dateTime';
 import { SimpleSelect } from '@/components/ui/forms';
 import { Dialog } from '@/components/ui/overlays';
 import { Button, Field, Input, Spinner, Textarea } from '@/components/ui/primitives';
@@ -117,11 +118,11 @@ export function ProjectDialog({ open, onOpenChange, project }: ProjectDialogProp
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={ru.projects.deadline} error={fieldErrors.deadline}>
-            <Input
-              aria-label={ru.projects.deadline}
-              type="date"
+            <DateField
+              ariaLabel={ru.projects.deadline}
               value={deadline}
-              onChange={(event) => setDeadline(event.target.value)}
+              onChange={setDeadline}
+              placeholder={ru.projects.noDeadline}
             />
           </Field>
           {project && (

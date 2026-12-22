@@ -16,12 +16,13 @@ import { Button, ErrorState, Spinner } from '@/components/ui/primitives';
 import { buttonVariants } from '@/components/ui/variants';
 import { Popover } from '@/components/ui/overlays';
 import { Segmented } from '@/components/ui/tabs';
-import { atMinutes, CALENDAR_VIEWS, markedDays, periodTitle, shiftPeriod, splitTasks, viewRange } from '@/lib/calendar';
+import { atMinutes, CALENDAR_VIEWS, markedDays, periodTitle, resolveCalendarView, shiftPeriod, splitTasks, viewRange } from '@/lib/calendar';
 import { daysBetween, noon, roundUp, shiftDays } from '@/lib/dates';
 import { eventColor, inSeries, occurrenceOf } from '@/lib/events';
 import { ru, formatTemplate } from '@/i18n/ru';
 import { errorMessage } from '@/lib/notify';
 import { useEvents, useImportCalendar, useProjectLookup, useTasks, useUpdateEvent, useUpdateTask, useWeather } from '@/lib/queries';
+import { useUiStore } from '@/stores/ui';
 
 interface Slot {
   start: Date;
@@ -46,7 +47,9 @@ function useEventPatcher() {
 /** Календарь: месяц, две недели, неделя, день и повестка; в сетке события можно перетаскивать. */
 export function CalendarPage() {
   const [params, setParams] = useSearchParams();
-  const view = CALENDAR_VIEWS.find((item) => item.value === params.get('view'))?.value ?? 'month';
+  const savedView = useUiStore((state) => state.calendarView);
+  const setCalendarView = useUiStore((state) => state.setCalendarView);
+  const view = resolveCalendarView(params.get('view'), savedView);
   const dateParam = params.get('date') ?? '';
   const anchor = /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? noon(dateParam) : new Date();
   const range = viewRange(view, anchor);
@@ -193,7 +196,10 @@ export function CalendarPage() {
         <Segmented
           ariaLabel={ru.calendar.viewsLabel}
           value={view}
-          onChange={(next) => patchParams({ view: next })}
+          onChange={(next) => {
+            setCalendarView(next);
+            patchParams({ view: next });
+          }}
           options={CALENDAR_VIEWS}
         />
         <input

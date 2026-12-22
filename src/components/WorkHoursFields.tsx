@@ -1,6 +1,7 @@
 import { useId } from 'react';
+import { TimeField } from '@/components/ui/dateTime';
 import { ChoiceChips } from '@/components/ui/forms';
-import { Field, Input } from '@/components/ui/primitives';
+import { Field } from '@/components/ui/primitives';
 import { DAY_OPTIONS } from '@/lib/dates';
 import { ru } from '@/i18n/ru';
 
@@ -33,7 +34,14 @@ export function WorkHoursFields({ days, start, end, onDays, onStart, onEnd, disa
       </div>
       <div className="flex flex-wrap items-start gap-4">
         <Field label={ru.settings.workStart} htmlFor={startId} className="w-40">
-          <Input id={startId} type="time" value={start} onChange={(event) => onStart(event.target.value)} disabled={disabled} />
+          <TimeField
+            id={startId}
+            ariaLabel={ru.settings.workStart}
+            value={start}
+            onChange={onStart}
+            disabled={disabled}
+            clearable={false}
+          />
         </Field>
         <Field
           label={ru.settings.workEnd}
@@ -41,13 +49,14 @@ export function WorkHoursFields({ days, start, end, onDays, onStart, onEnd, disa
           error={invalid ? ru.settings.workError : undefined}
           className="w-40"
         >
-          <Input
+          <TimeField
             id={endId}
-            type="time"
+            ariaLabel={ru.settings.workEnd}
             value={end}
-            onChange={(event) => onEnd(event.target.value)}
-            aria-invalid={invalid || undefined}
+            onChange={onEnd}
+            invalid={invalid}
             disabled={disabled}
+            clearable={false}
           />
         </Field>
       </div>
